@@ -10,6 +10,7 @@
     "build:all": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\build-extension.ps1 -Target all",
     "build:chromium": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\build-extension.ps1 -Target chromium",
     "build:yandex": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\build-extension.ps1 -Target yandex",
+    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\package-portable.ps1",
     "dev": "vite build --watch",
     "test": "vitest run",
     "test:watch": "vitest",

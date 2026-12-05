@@ -1,0 +1,62 @@
+name: Release
+
+# Push a v* tag -> build the offline Yandex bundle (scripts/package-portable.ps1)
+# and publish it as a GitHub release asset.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - run: npm ci
+
+      # tools/ is gitignored; fetch the same upstream builds scripts/install.sh installs.
+      - name: Fetch aria2c and N_m3u8DL-RE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Get-Tool($repo, $pattern, $exe, $dest) {
+            # Newest release of any kind: N_m3u8DL-RE publishes prereleases only.
+            $tag = gh release list -R $repo -L 1 --json tagName -q ".[0].tagName"
+            $tmp = Join-Path $env:RUNNER_TEMP ($dest -replace '\W', '_')
+            gh release download $tag -R $repo -p $pattern -D $tmp
+            if ($LASTEXITCODE -ne 0) { throw "download failed: $repo" }
+            Get-ChildItem $tmp -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName -DestinationPath "$tmp\x" }
+            $found = Get-ChildItem "$tmp\x" -Recurse -Filter $exe | Select-Object -First 1
+            if (-not $found) { throw "$exe not found in $repo release" }
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            Copy-Item $found.FullName $dest
+          }
+          Get-Tool "aria2/aria2" "*win-64bit*.zip" "aria2c.exe" "tools/aria2"
+          Get-Tool "nilaoda/N_m3u8DL-RE" "*_win-x64_*.zip" "N_m3u8DL-RE.exe" "tools/n_m3u8dl-re"
+
+      - name: Build portable bundle
+        run: npm run package
+
+      - name: Publish release
+        shell: pwsh
+        run: |
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME dist/qwin-portable.zip --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME dist/qwin-portable.zip --title $env:GITHUB_REF_NAME --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "release publish failed" }

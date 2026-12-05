@@ -16,6 +16,14 @@ if exist "%~dp0qwin-host.exe" (
   exit /b %EXIT_CODE%
 )
 
+rem ── Portable bundle: embedded Python shipped by scripts/package-portable.ps1 ──
+rem Bare `exit /b` keeps python's ERRORLEVEL; %VAR% inside a block expands at parse time.
+if exist "%~dp0..\..\python\python.exe" (
+  echo [%DATE% %TIME%] Using bundled python >> "%LOG_FILE%"
+  "%~dp0..\..\python\python.exe" -u "%~dp0host.py"
+  exit /b
+)
+
 echo [%DATE% %TIME%] qwin-host.exe not found, trying Python... >> "%LOG_FILE%"
 
 rem ── Fallback: try Python ─────────────────────────────────────────────────

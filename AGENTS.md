@@ -326,6 +326,7 @@ npm run setup          # scripts/install.sh via Git bash: Python deps, tools, bu
 npm run build          # vite build + esbuild bundles -> dist/chromium, dist/yandex
 npm run build:chromium # single target
 npm run build:yandex   # single target
+npm run package        # dist/qwin-portable.zip: offline Yandex bundle (embedded Python + tools)
 npm run dev            # vite build --watch (popup pages rebuild on save)
 npm test               # vitest run — 1118 tests, 31 files, happy-dom + vitest-chrome-mv3
 npm run test:watch     # vitest, watch mode
