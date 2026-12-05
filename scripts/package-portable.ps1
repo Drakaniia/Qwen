@@ -91,8 +91,9 @@ if ($LASTEXITCODE -ne 0) { throw "pip install into embedded Python failed" }
 & (Join-Path $pyDir "python.exe") -c "import yt_dlp, imageio_ffmpeg, streamlink, certifi; from pathlib import Path; assert Path(imageio_ffmpeg.get_ffmpeg_exe()).exists()"
 if ($LASTEXITCODE -ne 0) { throw "Embedded Python cannot import the host's dependencies" }
 
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "portable\install.ps1") -Destination $stage
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "portable\README.txt") -Destination $stage
+foreach ($file in @("install.bat", "install.ps1", "README.txt")) {
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot "portable\$file") -Destination $stage
+}
 
 # bsdtar ships with Windows 10+ and is much faster than Compress-Archive on many small files.
 tar -a -c -f $zip -C $dist "qwin-portable"
