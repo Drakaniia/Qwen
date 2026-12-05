@@ -69,7 +69,10 @@ if (-not (Test-Path $embedZip)) {
   Invoke-WebRequest -Uri $url -OutFile $embedZip -UseBasicParsing
 }
 $pyDir = Join-Path $stage "python"
-Expand-Archive -LiteralPath $embedZip -DestinationPath $pyDir
+# bsdtar, not Expand-Archive: PS 5.1's Expand-Archive breaks on GitHub's windows-latest runner.
+New-Item -ItemType Directory -Force -Path $pyDir | Out-Null
+tar -xf $embedZip -C $pyDir
+if ($LASTEXITCODE -ne 0) { throw "extracting embeddable Python failed" }
 
 # The ._pth file pins sys.path; add site-packages and enable `import site` (.pth hooks).
 $pth = Get-ChildItem -LiteralPath $pyDir -Filter "python*._pth" | Select-Object -First 1
