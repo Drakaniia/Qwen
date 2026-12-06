@@ -46,11 +46,13 @@ describe("which URLs get asked about", () => {
     expect(sentUrls(deps)).toEqual(["https://cdn.example/a"]);
   });
 
-  it("never hands a blocked URL to the host at all", async () => {
+  it("asks about a blocked URL only after every unblocked one", async () => {
+    // The block list guesses from the string; the probe asks the server, so a
+    // block-listed URL still gets a slot, just the last one.
     const deps = makeDeps({ isBlockedMediaUrl: (url) => url.includes("/cdn-cgi/") });
     await probeMediaUrls(["https://site.example/cdn-cgi/challenge", "https://cdn.example/a"], deps);
 
-    expect(sentUrls(deps)).toEqual(["https://cdn.example/a"]);
+    expect(sentUrls(deps)).toEqual(["https://cdn.example/a", "https://site.example/cdn-cgi/challenge"]);
   });
 
   it("caps the list and makes no request when nothing survives the filter", async () => {

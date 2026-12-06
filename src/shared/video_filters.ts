@@ -278,7 +278,11 @@ function isLikelyFullLengthVideoCandidate(details: unknown): boolean {
   // the word and duration floors below still apply.
   const msePlayer = candidate.source === "mse-player" || String(candidate.url || "").startsWith("blob:");
   if (!msePlayer) {
-    if (!isDownloadableUrl(candidate.url || "", candidate.contentType || "")) {
+    // `media-probe`: the server already confirmed this URL is media, so the URL block list
+    // inside `isDownloadableUrl` does not get to overrule it (`background/media_probe.ts`).
+    const urlAllowed =
+      candidate.source === "media-probe" || isDownloadableUrl(candidate.url || "", candidate.contentType || "");
+    if (!urlAllowed) {
       return false;
     }
 

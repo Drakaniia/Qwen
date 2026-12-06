@@ -12,12 +12,7 @@ import {
   setOverlayTheme,
 } from "./content_overlay.js";
 import type { RuntimeResponse } from "./content_overlay.js";
-import {
-  isStreamingUrl,
-  isLikelyStreamingUrl,
-  extractStreamingUrlsFromText,
-  needsBackgroundProxy,
-} from "../shared/streaming_patterns.js";
+import { extractStreamingUrlsFromText } from "../shared/streaming_patterns.js";
 import type { VideoCandidate } from "./page_detection.js";
 
 const extensionApi = browserApi.raw;
@@ -50,6 +45,8 @@ const pageDetection = pageDetectionModule.create({
 const watchedVideos = new WeakSet<HTMLVideoElement>();
 
 let lastDetectedVideos: VideoCandidate[] = [];
+/** Content-Type the background proxy reported per URL; "" while a check is in flight or failed. */
+const proxyContentTypes = new Map<string, string>();
 
 function sendMessage(message: object) {
   sendRuntimeMessage(message).catch(() => {
@@ -187,11 +184,12 @@ const PROBED_RESOURCE_LIMIT = 6;
  * failing site ends up showing, rather than on every row or in a new per-tab store.
  */
 function unclassifiedResourceUrls(): string[] {
-  const urls: string[] = [];
   if (!performance || typeof performance.getEntriesByType !== "function") {
-    return urls;
+    return [];
   }
 
+  const allowed: string[] = [];
+  const blocked: string[] = [];
   const seen = new Set<string>();
   for (const entry of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
     const url = entry.name || "";
@@ -201,18 +199,16 @@ function unclassifiedResourceUrls(): string[] {
     if (entry.initiatorType !== "fetch" && entry.initiatorType !== "xmlhttprequest") {
       continue;
     }
-    // Already detected by the ordinary scanners, or a URL the block list forbids us
-    // from touching at all — either way, not something to ask about.
-    if (videoFilters.isLikelyVideoRequest(url, "media", "") || videoFilters.isBlockedVideoUrl(url, "")) {
+    // Already detected by the ordinary scanners, so there is nothing to ask about.
+    if (videoFilters.isLikelyVideoRequest(url, "media", "")) {
       continue;
     }
     seen.add(url);
-    urls.push(url);
-    if (urls.length >= PROBED_RESOURCE_LIMIT) {
-      break;
-    }
+    // Block-listed URLs still go to the probe, but only in the slots the others leave
+    // free: the block list judges the string, and the probe is the server's answer.
+    (videoFilters.isBlockedVideoUrl(url, "") ? blocked : allowed).push(url);
   }
-  return urls;
+  return [...allowed, ...blocked].slice(0, PROBED_RESOURCE_LIMIT);
 }
 
 function scanInlinePlayerScripts(): VideoCandidate[] {
@@ -353,53 +349,39 @@ async function fetchWithBackgroundProxy(
 }
 
 /**
- * For candidate URLs that match CORS-restricted CDNs, issue a background
- * proxy HEAD request to verify they actually serve media content. If
- * verified, re-trigger the scan pipeline so the verified candidate is
- * included in the next publishScan() cycle.
- *
- * This mirrors Coc Coc's background-request-proxy strategy: CDN-hosted
- * streaming URLs cannot be fetched by content scripts, so we route the
- * verification through the extension background worker.
+ * Server truth for the background's checks: a media type keeps the row, a non-media type
+ * (`text/html`, `application/javascript`) lets the block list drop it. Applied on every
+ * publish, because each scan builds fresh candidate objects.
  */
-function verifyStreamingUrlsViaProxy() {
-  const mediaContentTypes = [
-    "video/",
-    "audio/",
-    "application/vnd.apple.mpegurl",
-    "application/x-mpegurl",
-    "application/dash+xml",
-    "application/xml",
-    "text/xml",
-    "application/json",
-  ];
-
-  // Collect existing candidates that need proxy verification
-  const toVerify: VideoCandidate[] = [];
-  for (const vid of lastDetectedVideos) {
-    if (vid.url && needsBackgroundProxy(vid.url) && vid.source !== "proxy-verified") {
-      toVerify.push(vid);
+function applyProxyContentTypes(videos: VideoCandidate[]) {
+  for (const vid of videos) {
+    const ct = proxyContentTypes.get(vid.url);
+    if (ct && !vid.contentType) {
+      vid.contentType = ct;
+      vid.proxyContentType = ct;
     }
   }
-  if (toVerify.length === 0) return;
+}
 
-  // Fire HEAD requests through background proxy
+/**
+ * Ask the background (which has no CORS limits) for the Content-Type of each candidate
+ * the page did not label. The answer reaches the background on the next publish.
+ */
+function verifyStreamingUrlsViaProxy() {
+  // Every http(s) candidate the page gave no Content-Type for, once per URL. There is no
+  // CORS host list: the background can fetch any origin, so it asks for all of them.
+  const toVerify = lastDetectedVideos.filter(
+    (vid) => /^https?:/i.test(vid.url || "") && !vid.contentType && !proxyContentTypes.has(vid.url),
+  );
   for (const vid of toVerify) {
+    proxyContentTypes.set(vid.url, "");
     fetchWithBackgroundProxy(vid.url, { method: "HEAD" })
       .then((result) => {
-        if (!result.ok) return;
-        const ct = (result.contentType || "").toLowerCase();
-        const isMedia = mediaContentTypes.some((mct) => ct.includes(mct));
-        if (isMedia) {
-          // Mark existing candidate as proxy-verified
-          const existing = lastDetectedVideos.find((v) => v.url === vid.url);
-          if (existing) {
-            existing.source = "proxy-verified";
-            existing.proxyContentType = ct;
-          }
-          // Re-publish with updated source info
-          sendMessage({ type: "contentDetectedVideos", videos: lastDetectedVideos });
-        }
+        const ct = (result.ok && result.contentType ? result.contentType : "").toLowerCase();
+        if (!ct) return;
+        proxyContentTypes.set(vid.url, ct);
+        applyProxyContentTypes(lastDetectedVideos);
+        sendMessage({ type: "contentDetectedVideos", videos: lastDetectedVideos });
       })
       .catch(() => {
         // Proxy fetch failure is non-critical; candidate already listed
@@ -419,8 +401,8 @@ function verifyStreamingUrlsViaProxy() {
  *   - noscript fallback URLs
  *
  * Unlike scanInlinePlayerScripts() which only looks for standard video
- * extensions, this uses the streaming_patterns library to detect URLs
- * from known CDNs, signed URLs, and platform-specific patterns.
+ * extensions, this also picks up manifest/segment URLs, player config keys and
+ * signed URLs (`shared/streaming_patterns.ts`). No host lists.
  *
  * @returns Detected video candidates
  */
@@ -458,7 +440,8 @@ function scanStreamingUrls(): VideoCandidate[] {
     for (const attr of Array.from(el.attributes)) {
       if (attr.name.startsWith("data-") && attr.value) {
         const attrUrl = pageDetection.toAbsoluteUrl(attr.value);
-        if (attrUrl && (isStreamingUrl(attrUrl) || isLikelyStreamingUrl(attrUrl))) {
+        // `addCandidate` decides whether it is media; no host list pre-filters it.
+        if (attrUrl && attr.value.includes("/")) {
           pageDetection.addCandidate(candidates, attrUrl, "data-attr");
         }
       }
@@ -495,6 +478,7 @@ function publishScan() {
     ...scanMusicSources(),
     ...scanStreamingUrls(),
   ];
+  applyProxyContentTypes(videos);
   lastDetectedVideos = videos;
   // `discovered` is every candidate the six scanners produced; `unique` is what is
   // left after `seenUrls` collapses repeats across and within them — the list this
@@ -511,8 +495,8 @@ function publishScan() {
     // never known one, so the payload is sent untyped rather than cast into a lie.
     sendMessage({ type: "contentDetectedVideos", videos });
   }
-  // Async: try to verify CORS-blocked CDN URLs via background proxy
-  // (Coc Coc approach — non-blocking, re-emits if new verification found)
+  // Async: ask the background for unlabelled candidates' Content-Type (non-blocking,
+  // re-emits when an answer arrives)
   verifyStreamingUrlsViaProxy();
   return videos;
 }

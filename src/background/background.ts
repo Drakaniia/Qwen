@@ -145,7 +145,9 @@ async function addDetectedVideo(tabId: TabId, input: VideoInput, notify = true):
   await tabState.load();
 
   const normalizedUrl = normalizeUrl(input.url);
-  if (isBlockedUrlWithFilters(normalizedUrl, input.contentType)) {
+  // A `media-probe` row is one the server already confirmed is media (by Content-Type and
+  // magic bytes, `background/media_probe.ts`). That beats a guess from the URL string.
+  if (input.source !== "media-probe" && isBlockedUrlWithFilters(normalizedUrl, input.contentType)) {
     return null;
   }
 

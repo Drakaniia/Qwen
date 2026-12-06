@@ -1,7 +1,6 @@
 import { browserApi } from "../shared/browser_api.js";
 import * as headerUtils from "./header_utils.js";
 import { hasMediaContentType } from "../shared/media_protocols.js";
-import { isStreamingUrl, isLikelyStreamingUrl, classifyStreamingUrl } from "../shared/streaming_patterns.js";
 import type { TabId, VideoInput } from "./types.js";
 
 /**
@@ -178,8 +177,7 @@ export function initWebRequestHandlers(deps: WebRequestDeps): void {
     }
 
     const contentType = contentTypeFromHeaders(details.responseHeaders);
-    // Block list is authoritative on every path — streaming patterns must not
-    // resurrect a URL the shared tables rejected (e.g. /cdn-cgi/ infra).
+    // Block list runs first on every path (e.g. /cdn-cgi/ infra, .js, non-media types).
     if (isBlockedMediaUrl(details.url, contentType)) {
       return;
     }
@@ -189,13 +187,13 @@ export function initWebRequestHandlers(deps: WebRequestDeps): void {
       return;
     }
 
-    // ── Four independent ways in, none of them a precondition for another ──
+    // ── Three independent ways in, none of them a precondition for another ──
     //
-    // The URL-pattern tables used to be a *required* second key on top of the
-    // Content-Type: a response whose type was unambiguously `video/mp4` was thrown away
-    // unless its URL also matched one of ~50 hardcoded host/CDN shapes. That is why a
-    // real stream from `/opaque/a1b2c3` or `/play?t=<token>` stayed invisible while the
-    // quality dialog offered a download that could never work.
+    // All three are facts the server or the browser stated about this response. There
+    // is no host or URL-pattern list: one used to be a *required* second key on top of
+    // the Content-Type, then a fourth way in, and either way a site nobody had added
+    // looked "not downloadable". A response that none of these name falls through to
+    // the byte probe (`background/media_probe.ts`) if everything else fails.
     //
     // 1. The server named a media type. Server truth is sufficient on its own.
     // 2. The browser stamped the request `media` — Chrome only does that for a request a
@@ -203,71 +201,22 @@ export function initWebRequestHandlers(deps: WebRequestDeps): void {
     // 3. Opaque bytes over a ranged response: `application/octet-stream` + HTTP 206, the
     //    shape of a progressive file behind a proxy or a signed object-store URL. Both
     //    halves are required because either alone is how ordinary chunked traffic looks.
-    // 4. The URL matches a streaming pattern (the old path, unchanged).
     const mediaType = hasMediaContentType(contentType);
     const mediaRequest = details.type === "media";
     const opaqueRange =
       OPAQUE_BINARY_RE.test(contentType.split(";", 1)[0].trim()) && Number(details.statusCode) === 206;
-    const streamingResult = classifyStreamingUrl(details.url, contentType);
-    const patternMatch = streamingResult.type !== "unknown" || isLikelyStreamingUrl(details.url);
 
-    if (!mediaType && !mediaRequest && !opaqueRange && !patternMatch) {
+    if (!mediaType && !mediaRequest && !opaqueRange) {
       return;
     }
 
-    const source = mediaType
-      ? "headers-broad"
-      : mediaRequest
-        ? "media-request"
-        : streamingResult.isStreaming
-          ? "streaming-pattern"
-          : "headers-broad";
-
     void addDetectedVideo(details.tabId, {
       url: details.url,
-      format: streamingResult.format || detectFormat(details.url, contentType),
-      source,
+      format: detectFormat(details.url, contentType),
+      source: mediaRequest && !mediaType ? "media-request" : "headers-broad",
       pageUrl: pageUrlFor(details),
       contentType,
       sizeBytes: contentLengthFromHeaders(details.responseHeaders),
-    });
-  }
-
-  /**
-   * Broad onBeforeRequest listener — detects video streams by URL pattern
-   * matching alone, before any response headers arrive.
-   *
-   * Coc Coc's isSpecialUrls() approach: certain URL patterns are known to
-   * deliver video streams even though the URL doesn't have a video extension.
-   * Pattern-matched URLs are flagged immediately rather than waiting for
-   * response headers.
-   */
-  function handleBeforeRequestStreaming(details: chrome.webRequest.OnBeforeRequestDetails): void {
-    if (!details || details.tabId < 0 || !details.url) {
-      return;
-    }
-
-    // Block list is authoritative — never pattern-match an infra/ad URL
-    // into a fake M3U8 (e.g. /cdn-cgi/challenge-platform matched `cdn`).
-    if (isBlockedMediaUrl(details.url)) {
-      return;
-    }
-
-    // Skip if it already matches a video extension (handled by narrow listener)
-    if (VIDEO_EXTENSION_RE.test(details.url)) {
-      return;
-    }
-
-    // Coc Coc pattern matching: detect streaming URLs without standard extensions
-    if (!isStreamingUrl(details.url) && !isLikelyStreamingUrl(details.url)) {
-      return;
-    }
-
-    void addDetectedVideo(details.tabId, {
-      url: details.url,
-      format: "M3U8", // Best guess — yt-dlp handles the actual format detection
-      source: "streaming-pattern",
-      pageUrl: pageUrlFor(details),
     });
   }
 
@@ -295,14 +244,10 @@ export function initWebRequestHandlers(deps: WebRequestDeps): void {
 
   // ── Coc Coc-style broad scanning ──────────────────────────────────────
   //
-  // These listeners check ALL network requests (not just VIDEO_REQUEST_PATTERNS)
-  // for signs of video streaming. This catches videos served from CDN URLs
-  // that don't have standard file extensions (.mp4, .m3u8).
-
-  // Broad onBeforeRequest: detect streaming URL patterns (no extension needed)
-  browserApi.webRequest.onBeforeRequest.addListener(handleBeforeRequestStreaming, {
-    urls: ["<all_urls>"],
-  });
+  // This listener checks ALL responses (not just VIDEO_REQUEST_PATTERNS) for what the
+  // server says they are. This catches videos served from URLs with no standard file
+  // extension (.mp4, .m3u8). There is deliberately no URL-pattern-only listener: a URL
+  // string says nothing a response header does not say better.
 
   // Broad onHeadersReceived: check ALL responses for media Content-Type
   browserApi.webRequest.onHeadersReceived.addListener(handleHeadersReceivedBroad, { urls: ["<all_urls>"] }, [

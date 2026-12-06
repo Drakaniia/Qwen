@@ -35,15 +35,6 @@ export const STATIC_PLAYER_ASSET_RE = /\.(?:hlsjs|js|mjs|cjs|css|map)(?:$|[?#])/
 export const STATIC_PAGE_ASSET_RE =
   /\/(?:stylesheet|theme-color|browserconfig|X-UA-Compatible|overflow-y-hidden)(?:$|[?#])/i;
 
-// Domain-scoped static asset blocking: .js/.css from known ad/analytics domains.
-// This is a refinement of STATIC_PLAYER_ASSET_RE — when that pattern is relaxed,
-// this ensures ad-domain assets are still blocked.
-export const AD_STATIC_ASSET_RE =
-  /(?:doubleclick|googlesyndication|googleads|adservice|adserver|adnxs|clmbtech|chartbeat|scorecardresearch)\.(?:net|com)\/.*\.(?:js|css)$/i;
-
-// Ad SDK path patterns: block player SDK files from ad SDK paths.
-export const AD_SDK_RE = /(?:\/vast\.js|\/ad-plugin\/|ad-manager|admanager)\/[^/]+\.js/i;
-
 export const MUSIC_CDN_RE = /(?:spotifycdn|audio-ak|audio-fa|audio-[\w-]+\.spotify|cadenas\.|audio-pa\.spotifycdn)/i;
 export const AUDIO_ONLY_HOST_RE = /(?:audio[-.])/i;
 export const GIF_VIDEO_RE =
@@ -53,30 +44,6 @@ export const SEGMENT_NAME_RE = /(?:^|[/?#._-])(?:seg(?:ment)?|frag(?:ment)?|chun
 export const FRAGMENTED_STREAM_CONTEXT_RE =
   /(?:^|[/?#._-])(?:hls|dash|cmaf|fmp4|m3u8|mpd|fragments?|segments?|chunks?|parts?)(?:[/?#._-]|$)/i;
 export const NUMBERED_MEDIA_FRAGMENT_RE = /\/(?:\d{3,}|[a-f0-9]{12,})(?:\.(?:mp4|m4v|webm)|(?:$|[?#]))/i;
-export const AD_RE =
-  /(?:doubleclick|googlesyndication|googleads|imasdk|adservice|adserver|\/ads?\/|[._-]ads?[._-]|vast|vpaid|prebid|preroll|midroll|postroll|companionad|moatads|scorecardresearch|outbrain|taboola|adnxs|clmbtech|crwdcntrl|chartbeat|adobedtm|ensighten|fwmrm\.net|spotx(?:cdn)?\.(?:tv|com)|smartclip|adaptv\.advertising|2mdn\.net|youbora(?:nqs01)?\.com|popads\.net)/i;
-// Streaming sites whose page URLs (no video extension) are not valid yt-dlp sources.
-// They use HLS/DASH streams loaded dynamically — the page URL itself is never
-// the actual download URL. Actual stream URLs from their CDNs still pass through.
-export const STREAMING_PAGE_HOST_RE = /(?:^|[/.])vidfast\.pro(?:$|[/?#])/i;
-export const EMBED_PLAYER_HOST_RE = /(?:^|[/.])(?:player\.hanime\.tv|vidsrc-embed\.ru|vsembed\.ru)(?:$|[/?#])/i;
-
-// Video hosting sites whose page URLs are not real yt-dlp sources
-// Actual CDN stream URLs from these sites still pass through with video extensions.
-export const VIDEO_HOSTING_SITES_RE =
-  /(?:^|[\/.])(?:flashx|thevideo|hdvid|vidoza|powvideo|vidtech|streamplay|fileone|beeg|khanime|playmogo|doodstream|streamtape|mixdrop|lulustream|mp4upload|vidstream|filemoon|streama2z|supervideo|streamruby|streamwish|earnvids|goodstream|filegram|savefiles|netu|oneupload|sendvid|dropload|media|darkibox)\.(?:pw|tv|to|net|pro|com|co|ag|sx|cc|one|cm)(?:$|[\/?#])/i;
-
-// P2P streaming platforms (Chinese streaming — douyu, huya)
-export const P2P_STREAMING_HOSTS_RE = /(?:^|[\/.])(?:douyu|huya)\.(?:com|cn)(?:$|[\/?#])/i;
-
-// Streaming platforms whose page URLs are not video sources
-export const LIVE_STREAMING_HOSTS_RE = /(?:^|[\/.])(?:twitch|trovo|dlive|kick)\.(?:tv|com|live)(?:$|[\/?#])/i;
-
-// Chinese streaming P2P CDN URLs (block individual segment URLs, not the player).
-export const CHINESE_STREAMING_CDN_RE = /(?:douyucdn\.cn|msstatic\.com|huya\.com\/.*p2p)/i;
-
-// P2P SDK path used by Chinese streaming platforms.
-export const CHINESE_STREAMING_P2P_RE = /\/front-publish\/stream-sdk-lib-master\//i;
 // Cloudflare infra endpoints (challenge, beacon, rum) — never media.
 export const CLOUDFLARE_INFRA_RE = /\/cdn-cgi(?:\/|$|[?#])/i;
 export const CDN_HINT_RE =
