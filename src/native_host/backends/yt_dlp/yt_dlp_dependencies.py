@@ -22,12 +22,14 @@ def get_imageio_ffmpeg_exe():
 
 
 def resolve_yt_dlp_command():
+    # Prefer the host's own Python env before PATH so an orphaned yt-dlp.exe
+    # from another Python install cannot shadow a working yt_dlp module.
+    if importlib.util.find_spec("yt_dlp") is not None:
+        return [sys.executable, "-m", "yt_dlp"]
+
     executable = shutil.which("yt-dlp")
     if executable:
         return [executable]
-
-    if importlib.util.find_spec("yt_dlp") is not None:
-        return [sys.executable, "-m", "yt_dlp"]
 
     raise HostError("yt-dlp is not installed. Run scripts/install.sh, then restart your browser.")
 
@@ -80,12 +82,12 @@ def resolve_n_m3u8dl_re_location(local_n_m3u8dl_re=None):
 
 
 def resolve_streamlink_command():
+    if importlib.util.find_spec("streamlink") is not None and importlib.util.find_spec("requests") is not None:
+        return [sys.executable, "-m", "streamlink"]
+
     executable = shutil.which("streamlink")
     if executable:
         return [executable]
-
-    if importlib.util.find_spec("streamlink") is not None:
-        return [sys.executable, "-m", "streamlink"]
 
     return None
 

@@ -2,7 +2,7 @@
  * The media rule tables and the one matcher that reads them (spec D4: "same —
  * data-driven pattern list").
  *
- * Adding a blocked host, a format, or a playlist shape is appending one entry to one
+ * Adding a blocked URL shape, a format, or a playlist shape is appending one entry to one
  * of the arrays below; no function's control flow is edited. The five arrays mirror
  * the five if/else chains `media_candidates.js` used to have, in the same order, with
  * every regex copied verbatim from `media_patterns.ts`:
@@ -20,37 +20,27 @@
  */
 
 import {
-  AD_RE,
-  AD_SDK_RE,
-  AD_STATIC_ASSET_RE,
   AUDIO_EXTENSION_RE,
   AUDIO_ONLY_HOST_RE,
   BLOCKED_MIME_TYPES,
   byPriority,
   CDN_HINT_RE,
-  CHINESE_STREAMING_CDN_RE,
-  CHINESE_STREAMING_P2P_RE,
   CLOUDFLARE_INFRA_RE,
   DASH_RE,
-  EMBED_PLAYER_HOST_RE,
   FRAGMENTED_STREAM_CONTEXT_RE,
   GIF_RE,
   GIF_VIDEO_RE,
   HLS_RE,
   isEphemeralMediaUrl,
   ISM_RE,
-  LIVE_STREAMING_HOSTS_RE,
   MP4_EXTENSION_RE,
   MUSIC_CDN_RE,
   NUMBERED_MEDIA_FRAGMENT_RE,
-  P2P_STREAMING_HOSTS_RE,
   SEGMENT_EXTENSION_RE,
   SEGMENT_NAME_RE,
   STATIC_PAGE_ASSET_RE,
   STATIC_PLAYER_ASSET_RE,
-  STREAMING_PAGE_HOST_RE,
   VIDEO_EXTENSION_RE,
-  VIDEO_HOSTING_SITES_RE,
   WEB_APP_MANIFEST_RE,
   WEBM_EXTENSION_RE,
   youtubeVideoIdFromPageUrl,
@@ -116,11 +106,6 @@ export function resolveMediaRuleId(rule: MediaRule, context: MediaContext): stri
   return typeof rule.id === "function" ? rule.id(context) : rule.id;
 }
 
-/** Page URLs from these hosts are never yt-dlp sources; their CDN stream URLs (which carry a video extension) pass. */
-function isPageUrlNotMedia(context: MediaContext): boolean {
-  return !VIDEO_EXTENSION_RE.test(context.text) && !SEGMENT_EXTENSION_RE.test(context.text);
-}
-
 /**
  * `isBlockedMediaUrl`'s chain, in its original order.
  *
@@ -145,11 +130,7 @@ export const MEDIA_BLOCK_RULES: MediaRule[] = byPriority([
     when: (context) => isEphemeralMediaUrl(context.text),
   },
   { id: "player-asset", category: "blocked", priority: 30, urlPattern: STATIC_PLAYER_ASSET_RE },
-  { id: "ad-sdk-path", category: "blocked", priority: 40, urlPattern: AD_SDK_RE },
   { id: "static-page-asset", category: "blocked", priority: 50, urlPattern: STATIC_PAGE_ASSET_RE },
-  // Redundant with `player-asset` today, but it keeps ad-domain JS/CSS blocked if
-  // that pattern is ever relaxed.
-  { id: "ad-domain-static-asset", category: "blocked", priority: 60, urlPattern: AD_STATIC_ASSET_RE },
   { id: "cloudflare-infra", category: "blocked", priority: 65, urlPattern: CLOUDFLARE_INFRA_RE },
   {
     id: "web-app-manifest",
@@ -181,47 +162,9 @@ export const MEDIA_BLOCK_RULES: MediaRule[] = byPriority([
         !HLS_RE.test(context.text) &&
         !DASH_RE.test(context.text)),
   },
-  { id: "embed-player-host", category: "blocked", priority: 100, urlPattern: EMBED_PLAYER_HOST_RE },
-  // Streaming sites that embed HLS/DASH streams: the page URL is not a direct video
-  // URL, but stream URLs from their CDNs (with a video extension) still pass.
-  {
-    id: "streaming-page-host",
-    category: "blocked",
-    priority: 110,
-    urlPattern: STREAMING_PAGE_HOST_RE,
-    require: isPageUrlNotMedia,
-  },
-  {
-    id: "video-hosting-site",
-    category: "blocked",
-    priority: 120,
-    urlPattern: VIDEO_HOSTING_SITES_RE,
-    require: isPageUrlNotMedia,
-  },
-  {
-    id: "p2p-streaming-host",
-    category: "blocked",
-    priority: 130,
-    urlPattern: P2P_STREAMING_HOSTS_RE,
-    require: isPageUrlNotMedia,
-  },
-  {
-    id: "live-streaming-host",
-    category: "blocked",
-    priority: 140,
-    urlPattern: LIVE_STREAMING_HOSTS_RE,
-    require: isPageUrlNotMedia,
-  },
-  {
-    // Block segment/P2P URLs, allow manifests.
-    id: "chinese-streaming-cdn",
-    category: "blocked",
-    priority: 150,
-    urlPattern: CHINESE_STREAMING_CDN_RE,
-    require: (context) => !VIDEO_EXTENSION_RE.test(context.text) || SEGMENT_EXTENSION_RE.test(context.text),
-  },
-  { id: "chinese-streaming-p2p-sdk", category: "blocked", priority: 160, urlPattern: CHINESE_STREAMING_P2P_RE },
-  { id: "ad-network", category: "blocked", priority: 170, urlPattern: AD_RE },
+  // No host lists here (no ad networks, no "this site's page URL is not a source").
+  // Ads are blocked by the uBO/EasyList domains in `background/filter_integration.ts`,
+  // which refresh on their own; anything else is decided by what the server returns.
 ]);
 
 /**

@@ -84,18 +84,8 @@ describe("isBlockedMediaUrl", () => {
     ["https://cdn.example.com/a.mp4", "video/mp2t"],
     ["https://cdn.example.com/hls/000001.mp4", ""],
     ["https://cdn.example.com/dash/000001.mp4", ""],
-    ["https://player.hanime.tv/embed/1", ""],
-    ["https://vidsrc-embed.ru/embed/1", ""],
-    ["https://vidfast.pro/abc", ""],
-    ["https://flashx.to/abc", ""],
-    ["https://douyu.com/1", ""],
-    ["https://huya.cn/1", ""],
-    ["https://twitch.tv/somebody", ""],
-    ["https://kick.com/somebody", ""],
     ["https://douyucdn.cn/seg-1.ts", ""],
     ["https://site.example/front-publish/stream-sdk-lib-master/x.js", ""],
-    ["https://x.example/ads/y.mp4", ""],
-    ["https://example.com/ad/video.mp4", ""],
     [
       "https://lulust.com/cdn-cgi/challenge-platform/h/b/precursor/d76008a69eab/0.608:1791187520:x/a45b54e3094435b2",
       "",
@@ -121,8 +111,19 @@ describe("isBlockedMediaUrl", () => {
     ["https://cdn.example.com/mypath/000001.mp4", ""],
     // "playlist" is not a fragment-context word, so a numbered file under /playlist/ survives.
     ["https://cdn.example.com/playlist/000001.mp4", ""],
-    // The ad pattern needs a delimiter before "ad"; a hostname like ads.example.com is not enough.
     ["https://ads.example.com/x", ""],
+    // No host or ad-word lists: a URL is never blocked for the site it is on or for an
+    // "ad" path segment. The server's Content-Type and the duration floor decide instead.
+    ["https://player.hanime.tv/embed/1", ""],
+    ["https://vidsrc-embed.ru/embed/1", ""],
+    ["https://vidfast.pro/abc", ""],
+    ["https://flashx.to/abc", ""],
+    ["https://douyu.com/1", ""],
+    ["https://huya.cn/1", ""],
+    ["https://twitch.tv/somebody", ""],
+    ["https://kick.com/somebody", ""],
+    ["https://x.example/ads/y.mp4", ""],
+    ["https://example.com/ad/video.mp4", ""],
   ];
 
   it.each(allowed)("allows %j (%j)", (url, type) => {

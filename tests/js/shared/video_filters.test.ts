@@ -184,6 +184,11 @@ describe("isLikelyFullLengthVideoCandidate", () => {
   it.each([
     ["manual-url bypasses every signal", { ...base, source: "manual-url", duration: 1 }],
     ["ssr-json source is trusted", { ...base, source: "ssr-json:config", duration: 1, title: "preview" }],
+    // The probe asked the server and it said media; the URL block list does not overrule that.
+    [
+      "media-probe url skips the URL block list",
+      { ...base, source: "media-probe", url: "https://cdn.example.com/a.js" },
+    ],
     ["header source over 1MB", { ...base, source: "headers", sizeBytes: 5_000_000 }],
     ["playlist header source skips the 1MB rule", { ...base, source: "headers", format: "M3U8", sizeBytes: 5000 }],
   ])("accepts: %s", (_label, details) => {

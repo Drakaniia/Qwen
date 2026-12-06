@@ -62,15 +62,19 @@ describe("handleBeforeRequest media gate (layer A)", () => {
     vi.clearAllMocks();
   });
 
-  it("lets an extension-less CDN URL with resourceType media through to headers confirmation", () => {
+  it("waits for the response to judge an extension-less URL, instead of guessing from its host", () => {
     const add = vi.fn();
     initWebRequestHandlers(makeDeps(add));
     const listeners = beforeRequestListeners();
     expect(listeners.length).toBeGreaterThan(0);
+    const url = "https://akamaihd.example.com/stream/abc123";
     for (const fn of listeners) {
-      fn({ tabId: 1, url: "https://akamaihd.example.com/stream/abc123", type: "media" });
+      fn({ tabId: 1, url, type: "media" });
     }
-    expect(add).toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+
+    receiveHeaders(headersDetails(url, { type: "media", statusCode: 206 }));
+    expect(add).toHaveBeenCalledWith(1, expect.objectContaining({ url }));
   });
 
   it("still drops the Cloudflare challenge URL", () => {

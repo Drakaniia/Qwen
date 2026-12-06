@@ -2,7 +2,7 @@
  * Ask the helper what the server actually sends — the last rung of detection.
  *
  * Every other layer decides what a URL is by looking at the string: `shared/media_rules.ts`'
- * tables, `shared/streaming_patterns.ts`'s host shapes, the block list. Anything those
+ * tables, the block list. Anything those
  * miss is dropped without ever being checked, which is how a real stream from
  * `/opaque/a1b2c3` becomes a page the user is told they cannot download.
  *
@@ -10,9 +10,9 @@
  * detected variants have both come up empty (`format_helpers.ts`), never per scan, so its
  * two-requests-per-URL cost is paid once per failed video rather than once per page.
  *
- * The URL list is filtered here rather than in the host: `isBlockedMediaUrl` is the
- * extension's own authority on what must never be touched, and an ad or infra URL should
- * not cross the process boundary at all.
+ * The URL list is ordered here rather than in the host: block-listed URLs go last, so
+ * they are asked about only when the cap leaves room (see `probeWorthAsking`). A URL the
+ * probe confirms is media skips the block list downstream (`source: "media-probe"`).
  */
 import type { NativeMediaProbe, NativeRequestFn, NativeResponse, RequestHeader } from "./types.js";
 
@@ -69,25 +69,28 @@ function kindRank(kind: string): number {
   return index === -1 ? KIND_ORDER.length : index;
 }
 
-/** The URLs to ask about: http(s), not blocked, de-duplicated, capped. */
+/**
+ * The URLs to ask about: http(s), de-duplicated, capped.
+ *
+ * Block-listed URLs are asked about too, but only in the slots the others leave free.
+ * The block list judges a URL by its string; this layer exists to ask the server, and
+ * it runs only after everything else has failed, so a false positive there must not
+ * be final. The probe reads the Content-Type and the magic bytes, so asking about a
+ * `.js` file costs one HEAD and returns nothing.
+ */
 function probeWorthAsking(urls: readonly string[], deps: MediaProbeDeps): string[] {
-  const wanted: string[] = [];
+  const allowed: string[] = [];
+  const blocked: string[] = [];
   const seen = new Set<string>();
   for (const value of urls) {
     const url = deps.normalizeUrl(value || "");
     if (!url || seen.has(url) || !/^https?:/i.test(url)) {
       continue;
     }
-    if (deps.isBlockedMediaUrl(url)) {
-      continue;
-    }
     seen.add(url);
-    wanted.push(url);
-    if (wanted.length >= PROBE_URL_LIMIT) {
-      break;
-    }
+    (deps.isBlockedMediaUrl(url) ? blocked : allowed).push(url);
   }
-  return wanted;
+  return [...allowed, ...blocked].slice(0, PROBE_URL_LIMIT);
 }
 
 /**

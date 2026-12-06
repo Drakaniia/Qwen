@@ -326,6 +326,7 @@ npm run setup          # scripts/install.sh via Git bash: Python deps, tools, bu
 npm run build          # vite build + esbuild bundles -> dist/chromium, dist/yandex
 npm run build:chromium # single target
 npm run build:yandex   # single target
+npm run package        # dist/qwin-portable.zip: offline Yandex bundle (embedded Python + tools)
 npm run dev            # vite build --watch (popup pages rebuild on save)
 npm test               # vitest run — 1118 tests, 31 files, happy-dom + vitest-chrome-mv3
 npm run test:watch     # vitest, watch mode
@@ -374,13 +375,18 @@ Chrome:
 
 ## NOTES
 
-- **The broad response gate has four independent ways in, and none is a precondition for
+- **The broad response gate has three independent ways in, and none is a precondition for
   another** (`background/background_webrequest.ts`): a named media `Content-Type`; the
-  browser's own `type: "media"` stamp; `application/octet-stream` over HTTP 206; or a
-  `streaming_patterns.ts` match. It used to require the Content-Type **and** a URL pattern,
-  which threw away every real stream served from a URL that matched none of ~50 hardcoded
-  host shapes — the most common way a working site looked "not downloadable". The block
-  list runs first on every path and is still authoritative; do not relax _that_.
+  browser's own `type: "media"` stamp; `application/octet-stream` over HTTP 206. **There are
+  no host lists anywhere in detection** — the ~50 streaming-host shapes, the URL-pattern-only
+  `onBeforeRequest` listener, the CORS host list and the block list's site/ad-network regexes
+  were all deleted, because each made an unlisted site look "not downloadable". Ads are
+  kept out by server facts (non-media `Content-Type`, the size and 30-second duration
+  floors in `video_filters.ts`). The block list still runs first, but only on URL
+  _shape_ (`.js`/`.css`, segments, `/cdn-cgi/`) and Content-Type, and it is **not** final:
+  `media_probe.ts` asks about block-listed URLs last, and a probe-confirmed row
+  (`source: "media-probe"`) skips it in `addDetectedVideo` and `video_filters.ts`. Do not
+  re-add a host table; fix the server-fact check instead.
 - **A `<video>` vouches for its own source.** `page_detection.ts:buildCandidate` accepts a
   DOM candidate when the element passes `isLikelyRealVideoBox`, without asking the URL
   classifier — an opaque URL on a real player is media, and no table needs to say so.

@@ -2,8 +2,7 @@
 
 The extension's last rung before it tells the user a page cannot be downloaded. Every
 other detection layer asks what a URL *looks like*: `shared/media_patterns.ts`'s rule
-tables, `shared/streaming_patterns.ts`'s ~50 host shapes, the shared block list. Those
-tables only ever grow, and a stream from `/opaque/a1b2c3` or `/play?t=<token>` is
+tables and the shared block list. Those tables only ever grow, and a stream from `/opaque/a1b2c3` or `/play?t=<token>` is
 invisible to all of them.
 
 This asks the server instead, the way yt-dlp's `GenericIE` does: a `HEAD`, then a

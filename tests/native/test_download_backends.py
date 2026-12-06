@@ -337,3 +337,54 @@ def test_unreachable_probe_backends_stay_deleted():
         f"probe_runner.py regained the local priority machinery {resurrected} -- index order is the "
         "priority order and a second table would be a second source of truth"
     )
+
+
+def test_run_download_forwards_user_agent_to_stream_backends(tmp_path):
+    """Stream backends receive User-Agent from message['userAgent'] when requestHeaders omits it."""
+    import download_manager
+
+    _FakeTask.last = None
+    try:
+        download_manager.run_download(
+            {
+                "id": "job_ua",
+                "url": "https://cdn.example/master.m3u8",
+                "title": "clip",
+                "downloadFolder": str(tmp_path),
+                "userAgent": "Mozilla/5.0 TestUA",
+                "requestHeaders": [{"name": "Referer", "value": "https://example.com/v"}],
+            },
+            task_class=_FakeTask,
+            yt_dlp_command_resolver=lambda: ["yt-dlp"],
+            ffmpeg_location_resolver=lambda: "ffmpeg",
+            aria2c_location_resolver=lambda: None,
+            n_m3u8dl_re_location_resolver=lambda: "N_m3u8DL-RE",
+            streamlink_command_resolver=lambda: ["streamlink"],
+            probe_runner_fn=lambda **_kw: ProbeResult(winner=None, command=None, label=None),
+        )
+
+        assert _FakeTask.last is not None
+        plan = _FakeTask.last.kwargs["prepare"](threading.Event())
+        by_label = {entry["label"]: entry["command"] for entry in plan["fallback_commands"]}
+        assert "User-Agent: Mozilla/5.0 TestUA" in by_label["N_m3u8DL-RE"]
+        assert "User-Agent=Mozilla/5.0 TestUA" in by_label["Streamlink"]
+        ffmpeg_cmd = by_label["ffmpeg (direct stream copy)"]
+        headers_idx = ffmpeg_cmd.index("-headers") + 1
+        assert "User-Agent: Mozilla/5.0 TestUA" in ffmpeg_cmd[headers_idx]
+    finally:
+        download_manager.ACTIVE_DOWNLOADS.pop("job_ua", None)
+
+
+def test_resolve_streamlink_command_requires_requests(monkeypatch):
+    """Broken streamlink (missing requests) must not be reported as available."""
+    import importlib.util
+    import shutil
+    import yt_dlp_dependencies
+
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name: object() if name == "streamlink" else None,
+    )
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    assert yt_dlp_dependencies.resolve_streamlink_command() is None
