@@ -26,24 +26,23 @@ if exist "%~dp0..\..\python\python.exe" (
 
 echo [%DATE% %TIME%] qwin-host.exe not found, trying Python... >> "%LOG_FILE%"
 
-rem ── Fallback: try Python ─────────────────────────────────────────────────
+rem ── Fallback: try Python (match scripts/install.sh order: py -3 before python) ──
 rem No literal parentheses inside this if-block: cmd parses an unquoted "(" inside a
 rem parenthesised block as a nested group, which silently truncates the block and skips
 rem every line after it - including the `python` launch below. Verified by repro; this
 rem comment is load-bearing, do not "restore" the parentheses.
+where py >nul 2>nul
+if %ERRORLEVEL%==0 (
+  echo [%DATE% %TIME%] Using py -3 >> "%LOG_FILE%"
+  py -3 -u "%~dp0host.py"
+  exit /b
+)
+
 where python >nul 2>nul
 if not %ERRORLEVEL%==0 (
-  where py >nul 2>nul
-  if not %ERRORLEVEL%==0 (
-    echo [%DATE% %TIME%] ERROR: Python 3 not found >> "%LOG_FILE%"
-    >&2 echo Python 3 was not found. Run scripts/install.sh and restart the browser.
-    exit /b 1
-  )
-  echo [%DATE% %TIME%] Using py -3, python not on PATH >> "%LOG_FILE%"
-  py -3 -u "%~dp0host.py"
-  set EXIT_CODE=%ERRORLEVEL%
-  echo [%DATE% %TIME%] Exit code: %EXIT_CODE% >> "%LOG_FILE%"
-  exit /b %EXIT_CODE%
+  echo [%DATE% %TIME%] ERROR: Python 3 not found >> "%LOG_FILE%"
+  >&2 echo Python 3 was not found. Run scripts/install.sh and restart the browser.
+  exit /b 1
 )
 
 echo [%DATE% %TIME%] Using python >> "%LOG_FILE%"

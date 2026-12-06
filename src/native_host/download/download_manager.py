@@ -282,7 +282,12 @@ def run_download(
     streamlink_command = streamlink_command_resolver()
 
     download_dir = resolve_download_dir(message.get("downloadFolder"))
-    request_headers = message.get("requestHeaders")
+    request_headers = list(message.get("requestHeaders") or [])
+    user_agent = message.get("userAgent")
+    if user_agent and not any(
+        isinstance(h, dict) and str(h.get("name") or "").lower() == "user-agent" for h in request_headers
+    ):
+        request_headers.append({"name": "User-Agent", "value": user_agent})
 
     extract_audio = bool(message.get("musicMode") or message.get("extractAudio") or False)
     audio_format = str(message.get("audioFormat") or "mp3").strip().lower() if extract_audio else None
