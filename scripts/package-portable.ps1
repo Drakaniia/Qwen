@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build dist/qwin-portable.zip: a fully offline Yandex install for another Windows x64 PC.
 
@@ -88,7 +88,7 @@ python -m pip install --target $sitePackages --no-warn-script-location --disable
 if ($LASTEXITCODE -ne 0) { throw "pip install into embedded Python failed" }
 
 # Self-check: the bundled interpreter must import what the host shells out to.
-& (Join-Path $pyDir "python.exe") -c "import yt_dlp, imageio_ffmpeg, streamlink, certifi; from pathlib import Path; assert Path(imageio_ffmpeg.get_ffmpeg_exe()).exists()"
+& (Join-Path $pyDir "python.exe") -c "import yt_dlp, imageio_ffmpeg, streamlink.session, certifi; from curl_cffi import requests; from pathlib import Path; assert Path(imageio_ffmpeg.get_ffmpeg_exe()).exists()"
 if ($LASTEXITCODE -ne 0) { throw "Embedded Python cannot import the host's dependencies" }
 
 foreach ($file in @("install.bat", "install.ps1", "README.txt")) {
