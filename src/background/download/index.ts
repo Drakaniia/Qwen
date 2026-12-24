@@ -1,4 +1,5 @@
 import { createOperations } from "../download_operations.js";
+import { rankTabStreamCandidates } from "../download_fallbacks.js";
 import { INTERRUPTED_MESSAGE, startNativeDownloadFromVideo } from "./native.js";
 import { createDownloadQueue, type QueueSlot, type QueueTicket } from "./queue.js";
 import { handleBrowserDownloadChange, patchForBrowserItem, trackBrowserDownload } from "./browser.js";
@@ -200,12 +201,24 @@ function create(deps: DownloadOrchestratorDeps) {
       throw new Error("That video version is no longer in the detected list.");
     }
     if (!selected.downloadable) {
+      // A blob:/MSE player row names no fetchable URL, but the page's own loader almost
+      // always revealed the real stream (webRequest, page hook). Download that instead.
+      const stream = streamBehindOpaqueSource(videos, selected);
+      if (stream) {
+        return { video, selected: stream };
+      }
       throw new Error(
         "This is a browser-only blob/data URL. Wait for a supported video page, MP4, WebM, M3U8, or MPD URL to appear.",
       );
     }
     return { video, selected };
   }
+
+  /** Another downloadable row on the tab that can stand in for a non-downloadable player row. */
+  function streamBehindOpaqueSource(videos: VideoRecord[], opaque: VideoRecord): VideoRecord | null {
+    return rankTabStreamCandidates(videos, opaque, deps.variantsForVideo, (item) => Boolean(item.downloadable))[0] || null;
+  }
+
 
   /** A resolved row, admitted to the gate — or the in-flight job it duplicates. */
   interface Admission {

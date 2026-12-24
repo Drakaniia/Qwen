@@ -2,8 +2,8 @@
 
 The extension's last rung before it tells the user a page cannot be downloaded. Every
 other detection layer asks what a URL *looks like*: `shared/media_patterns.ts`'s rule
-tables and the shared block list. Those tables only ever grow, and a stream from `/opaque/a1b2c3` or `/play?t=<token>` is
-invisible to all of them.
+tables and the shared block list. Those tables only ever grow, and a stream from
+`/opaque/a1b2c3` or `/play?t=<token>` is invisible to all of them.
 
 This asks the server instead, the way yt-dlp's `GenericIE` does: a `HEAD`, then a
 `Range: bytes=0-511` GET, classified by `Content-Type` first and the first 512 bytes
@@ -24,7 +24,7 @@ from urllib.request import Request, urlopen
 
 from registry import register_handler
 
-from media_resolver import request_headers_for_resolver
+from media_resolver import open_url, request_headers_for_resolver
 from native_paths import validate_download_url
 from native_protocol import HostError, send_native_message
 
@@ -124,7 +124,7 @@ def _content_type_of(response):
 
 def _head_content_type(url, headers, urlopen_fn):
     request = Request(url, headers=headers, method="HEAD")
-    with urlopen_fn(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
+    with open_url(request, timeout=PROBE_TIMEOUT_SECONDS, urlopen_fn=urlopen_fn) as response:
         return _content_type_of(response)
 
 
@@ -137,7 +137,7 @@ def _peek(url, headers, urlopen_fn):
     peek_headers = dict(headers)
     peek_headers["Range"] = f"bytes=0-{PEEK_BYTES - 1}"
     request = Request(url, headers=peek_headers)
-    with urlopen_fn(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
+    with open_url(request, timeout=PROBE_TIMEOUT_SECONDS, urlopen_fn=urlopen_fn) as response:
         return _content_type_of(response), response.read(PEEK_BYTES)
 
 

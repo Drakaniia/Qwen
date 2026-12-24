@@ -262,6 +262,14 @@ async function getNativeFormatsForVideo(
     notifyPopupQualityStatus(notifyPopupFn, text);
   };
 
+  const recordFallbackError = (err: unknown): string => {
+    const msg = (err as Error).message || String(err);
+    if (!nativeError || (isHardAccessError(msg) && !isHardAccessError(nativeError))) {
+      nativeError = msg;
+    }
+    return msg;
+  };
+
   const sourceUrl = lookupVideo.url || video.url || "";
 
   log("info", `Starting format enumeration for: ${sourceUrl.substring(0, 120)}`);
@@ -318,8 +326,7 @@ async function getNativeFormatsForVideo(
           `Found ${response && response.formats ? response.formats.length : 0} format(s)`,
         );
       } catch (pageError) {
-        nativeError = (pageError as Error).message || String(pageError);
-        log("error", "Page URL fallback also failed", nativeError);
+        log("error", "Page URL fallback also failed", recordFallbackError(pageError));
       }
     }
     if (!response && isRetryableSourceError(nativeError)) {
@@ -353,8 +360,11 @@ async function getNativeFormatsForVideo(
           );
           break;
         } catch (candidateError) {
-          nativeError = (candidateError as Error).message || String(candidateError);
-          log("error", `Resolved source ${resolvedCandidates.indexOf(candidate) + 1} failed`, nativeError);
+          log(
+            "error",
+            `Resolved source ${resolvedCandidates.indexOf(candidate) + 1} failed`,
+            recordFallbackError(candidateError),
+          );
         }
       }
     }
@@ -423,8 +433,7 @@ async function getNativeFormatsForVideo(
           );
           break;
         } catch (sourceError) {
-          nativeError = (sourceError as Error).message || String(sourceError);
-          log("error", "Probed source failed", nativeError);
+          log("error", "Probed source failed", recordFallbackError(sourceError));
         }
       }
     }

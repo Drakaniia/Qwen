@@ -18,6 +18,7 @@ from spotify_metadata import is_spotify_url
 
 from browser_context import remove_temp_files, write_cookie_file_from_headers, write_cookie_file_from_string
 from download_task import DownloadTask
+from media_resolver import drop_referrer_if_hotlinked
 from native_paths import resolve_download_dir, validate_download_url
 from native_protocol import send_native_message
 from stream_backends import (
@@ -118,6 +119,7 @@ def _build_probe_configs(
     headers_config_path=None,
     final_path=None,
     max_height=0,
+    referer=None,
 ):
     """Build the list of probe configs for parallel reachability checks.
 
@@ -205,13 +207,13 @@ def _build_probe_configs(
                 ffmpeg_location=ffmpeg_location,
                 request_headers=request_headers,
                 cookies_file=cookies_file,
-                referer=message.get("pageUrl"),
+                referer=referer,
                 user_agent=message.get("userAgent"),
             ),
             command=build_yt_dlp_command(
                 url=url,
                 download_dir=download_dir,
-                referer=message.get("pageUrl"),
+                referer=referer,
                 user_agent=message.get("userAgent"),
                 request_headers=request_headers,
                 cookies_file=cookies_file,
@@ -356,6 +358,14 @@ def run_download(
 
         def prepare(cancel_event):
             """Probe phase + fallback chain. Runs on the task's thread; see DownloadTask."""
+            effective_headers, effective_referer = drop_referrer_if_hotlinked(
+                url,
+                request_headers,
+                message.get("pageUrl"),
+                user_agent or "",
+                message.get("format") or "",
+                cancel_event=cancel_event,
+            )
             is_stream = is_stream_manifest_url(url, message.get("format"))
             # Reserved only for a stream URL, the one case a stream backend can run.
             final_path = reserve_stream_output_path(download_dir, message.get("title")) if is_stream else None
@@ -367,7 +377,7 @@ def run_download(
                 url=url,
                 message=message,
                 download_dir=download_dir,
-                request_headers=request_headers,
+                request_headers=effective_headers,
                 cookies_file=cookies_file,
                 yt_dlp_command=yt_dlp_command,
                 ffmpeg_location=ffmpeg_location,
@@ -380,6 +390,7 @@ def run_download(
                 headers_config_path=headers_config_path,
                 final_path=final_path,
                 max_height=max_height,
+                referer=effective_referer,
             )
 
             probe_result = probe_runner_fn(
@@ -427,7 +438,13 @@ def run_download(
             fallback_commands.extend(
                 {**variant, "variant": True}
                 for variant in build_yt_dlp_fallback_variants(
-                    **build_command_kwargs({"aria2c_location": aria2c_location})
+                    **build_command_kwargs(
+                        {
+                            "aria2c_location": aria2c_location,
+                            "request_headers": effective_headers,
+                            "referer": effective_referer,
+                        }
+                    )
                 )
             )
 
@@ -451,7 +468,7 @@ def run_download(
                         "command": build_ffmpeg_direct_command(
                             url=url,
                             output_path=final_path,
-                            request_headers=request_headers,
+                            request_headers=effective_headers,
                             ffmpeg_location=ffmpeg_location,
                         ),
                         "label": "ffmpeg (direct stream copy)",
@@ -465,7 +482,15 @@ def run_download(
             if aria2c_location:
                 fallback_commands.append(
                     {
-                        "command": build_yt_dlp_command(**build_command_kwargs({"aria2c_location": None})),
+                        "command": build_yt_dlp_command(
+                            **build_command_kwargs(
+                                {
+                                    "aria2c_location": None,
+                                    "request_headers": effective_headers,
+                                    "referer": effective_referer,
+                                }
+                            )
+                        ),
                         "label": "yt-dlp (native downloader)",
                     }
                 )

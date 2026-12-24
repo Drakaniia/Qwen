@@ -112,6 +112,32 @@ def test_clean_output_in_root_is_reported_done(tmp_path):
     assert job_file.exists()
 
 
+def test_exit_zero_without_output_file_falls_back_instead_of_completing(tmp_path):
+    missing = tmp_path / "stream" / "index-v1-a1.mp4"
+    missing.parent.mkdir()
+    fallback_file = tmp_path / "fallback.mp4"
+    messages = []
+    task = _task(
+        tmp_path,
+        _python("print('ERROR: Segment count check not pass, total: 124, downloaded: 51.'); print('ERROR: Failed')"),
+        messages,
+        final_path=str(missing),
+        fallback_commands=[
+            {
+                "command": _python(
+                    f"open({str(fallback_file)!r}, 'wb').write(b'\\x00\\x00\\x00\\x18ftypmp42'); "
+                    f"print({FILEPATH_MARKER + str(fallback_file)!r})"
+                ),
+                "label": "yt-dlp",
+            }
+        ],
+    )
+    _run(task)
+    assert messages[-1]["type"] == "done"
+    assert messages[-1]["filepath"] == str(fallback_file)
+    assert fallback_file.exists()
+
+
 # ── C2: stream jobs get a path of their own ───────────────────────────────────
 
 
@@ -188,6 +214,36 @@ def test_ytdlp_cancel_removes_announced_partials_only(tmp_path):
         assert not path.exists(), f"{path.name} should be removed"
     for path in keep:
         assert path.exists(), f"{path.name} is not this job's and must survive"
+
+
+def test_ytdlp_cancel_cleans_qwin_temp_partials_and_removes_empty_dir(tmp_path):
+    qwin_temp = tmp_path / ".qwin-temp"
+    qwin_temp.mkdir()
+    name = "Episode [e1].mp4"
+    temp_partials = [
+        qwin_temp / f"{name}.part",
+        qwin_temp / f"{name}.part-Frag1",
+        qwin_temp / f"{name}.ytdl",
+    ]
+    for path in temp_partials:
+        path.write_bytes(b"frag")
+    other_job_part = qwin_temp / "Other [e2].mp4.part"
+    other_job_part.write_bytes(b"keep")
+
+    task = _task(tmp_path, _python("pass"), [])
+    task.stage_log = StageLogCollapser(lambda _line: None)
+    task.handle_output_line(f"[download] Destination: {tmp_path / name}")
+    task.cleanup_canceled_artifacts()
+
+    for path in temp_partials:
+        assert not path.exists(), f"{path.name} in .qwin-temp should be removed"
+    assert other_job_part.exists(), "another concurrent job's temp file must survive"
+    assert qwin_temp.is_dir()
+
+    # Once no other job files remain, rmdir removes the empty .qwin-temp folder.
+    other_job_part.unlink()
+    task.cleanup_canceled_artifacts()
+    assert not qwin_temp.exists()
 
 
 def test_aria2c_cancel_removes_its_part_and_control_file(tmp_path):

@@ -49,7 +49,7 @@ DownloadTask = _download_task.DownloadTask
 creation_flags = _process_control.creation_flags
 extract_media_candidates_from_text = _media_resolver.extract_media_candidates_from_text
 
-HOST_VERSION = "1.0.0"
+HOST_VERSION = "1.0.4"
 
 
 # --- Registered handlers -----------------------------------------------------
@@ -70,7 +70,21 @@ HOST_VERSION = "1.0.0"
 
 @register_handler("ping")
 def handle_ping(message):
-    send_native_message(pong_response(message, HOST_VERSION, dependency_status()))
+    response = pong_response(message, HOST_VERSION, dependency_status())
+    # Only a Yandex extension that received our first pong can confirm a pending
+    # setup. The installer's direct stdio self-test must never satisfy this check.
+    if message.get("yandexExtensionId") == "dbjddokdmkodnkiaccmbjagfalmmmkmi":
+        pending = _host_dir / "setup.pending"
+        try:
+            token = pending.read_text(encoding="ascii")
+            if token and all(response["dependencies"].values()):
+                if message.get("setupToken") == token:
+                    pending.replace(_host_dir / "setup.verified")
+                else:
+                    response["setupToken"] = token
+        except OSError:
+            pass  # No installer waiting, or another browser port already confirmed.
+    send_native_message(response)
 
 
 def dependency_status():

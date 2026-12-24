@@ -73,6 +73,32 @@ afterEach(() => {
 });
 
 describe("refreshCachedHelperStatus", () => {
+  it("acknowledges setup only after Yandex receives the matching pong", async () => {
+    const ping = await freshPing();
+    const extensionId = "dbjddokdmkodnkiaccmbjagfalmmmkmi";
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 YaBrowser/26.11.0.0");
+    const port = pongPort("1.0.4", {});
+    let deliver: Deliver = () => undefined;
+    port.onMessage.addListener = (listener) => {
+      deliver = (message) => listener(message, port);
+    };
+    const send = vi.fn((message) => deliver({ id: message.id, type: "pong", setupToken: "fresh" }));
+    port.postMessage = send;
+    vi.spyOn(chrome.runtime, "connectNative").mockReturnValue(port);
+    const original = Object.getOwnPropertyDescriptor(chrome.runtime, "id");
+    Object.defineProperty(chrome.runtime, "id", { value: extensionId, configurable: true });
+    try {
+      await expect(ping.pingNativeHost(HOST)).resolves.toMatchObject({ ok: true });
+      expect(send).toHaveBeenCalledTimes(2);
+      const first = send.mock.calls[0][0];
+      expect(first).toEqual({ id: expect.any(String), type: "ping", yandexExtensionId: extensionId });
+      expect(send.mock.calls[1][0]).toEqual({ ...first, setupToken: "fresh" });
+    } finally {
+      if (original) Object.defineProperty(chrome.runtime, "id", original);
+      else Reflect.deleteProperty(chrome.runtime, "id");
+    }
+  });
+
   it("starts un-answered rather than declaring a failure nobody has observed", async () => {
     const ping = await freshPing();
 

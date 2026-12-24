@@ -1,14 +1,21 @@
-Qwin Video Downloader - portable install (Windows x64, Yandex Browser)
+Qwin Video Downloader | Yandex Browser on Windows x64
 
-1. Unzip this folder somewhere permanent, e.g. %LOCALAPPDATA%\Qwin.
-   Do not move it afterwards (or re-run step 2 if you do).
-2. Double-click install.bat
-   (if Windows SmartScreen warns, click "More info" -> "Run anyway")
-   This registers the native host, creates a "Yandex Browser (Qwin)" Desktop
-   shortcut with --load-extension, and launches Yandex with Qwin loaded.
-3. Use the "Yandex Browser (Qwin)" Desktop shortcut on future launches so the
-   unpacked extension stays loaded (or load "extension" once via
-   browser://extensions -> Developer mode -> Load unpacked).
+1. Extract the entire ZIP. Double-click install.bat.
+   Qwin copies the extension, helper, Python and tools into %LOCALAPPDATA%\Qwin\app.
+   Setup leaves open tabs alone. You can move or delete the extracted ZIP folder afterwards.
+2. In your usual Yandex profile, open browser://extensions if needed.
+   Enable Developer mode and select Load unpacked (Upload unpacked extension).
+   Choose %LOCALAPPDATA%\Qwin\app\extension, the folder containing manifest.json.
+   If Qwin is already installed from this folder, click Reload instead.
+   If the old copy points to Downloads, remove that copy first. Removing an
+   extension may clear its settings and history. Save anything important first.
+3. Open Qwin. Setup waits two minutes for the Yandex extension to confirm a helper reply.
+   If you need more time, run verify.bat and open Qwin again.
+4. Restart Yandex normally when convenient. Run verify.bat and open Qwin again.
+   If Yandex disables local extensions, review its warning before re-enabling Qwin.
+   Offline setup cannot guarantee automatic activation on every browser restart.
 
-Nothing is downloaded: Python, yt-dlp, ffmpeg, aria2c and N_m3u8DL-RE are all inside.
+To repair only the helper, run install.bat --helper-only from Command Prompt.
+This mode does not open Yandex or verify the browser connection.
+Exit codes: 0 requested check passed, 1 setup error, 2 browser connection unconfirmed.
 Host log: %TEMP%\qwin_logs\qwin_host_debug.log

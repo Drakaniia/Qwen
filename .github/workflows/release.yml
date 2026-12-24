@@ -50,6 +50,13 @@ jobs:
       - name: Build portable bundle
         run: npm run package
 
+      - name: Test extracted installer and native messaging before publishing
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $env:QWIN_EXPECTED_VERSION = $env:GITHUB_REF_NAME -replace '^v', ''
+          python scripts/test-portable.py dist/qwin-portable.zip
+
       - name: Publish release
         shell: pwsh
         run: |

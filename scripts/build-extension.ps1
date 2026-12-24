@@ -55,7 +55,7 @@ function Copy-ExtensionTarget {
   # (the manifest's content_scripts.css key was removed in Phase 6).
   Copy-Item -LiteralPath (Join-Path $bundlesDir "src\popup") -Destination (Join-Path $targetDir "src\popup") -Recurse
 
-  foreach ($bundle in @("src\content\content.bundle.js", "src\background\background.bundle.js")) {
+  foreach ($bundle in @("src\content\content.bundle.js", "src\content\page_hook.bundle.js", "src\background\background.bundle.js")) {
     $dest = Join-Path $targetDir $bundle
     New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
     Copy-Item -LiteralPath (Join-Path $bundlesDir $bundle) -Destination $dest -Force

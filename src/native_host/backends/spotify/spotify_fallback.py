@@ -94,17 +94,17 @@ def run_spotify_fallback_download(
     geo.insert(geo.index("--ignore-config") + 1, "--geo-bypass")
     fallback_commands.append({"command": geo, "label": "yt-dlp (YouTube, geo bypass)"})
 
-    # 3 — Max retries
-    retry = _yt_base()
-    retry.extend(["--retries", "infinite", "--fragment-retries", "infinite", "--extractor-retries", "10"])
-    fallback_commands.append({"command": retry, "label": "yt-dlp (YouTube, max retries)"})
-
-    # 4 — Single fragment
+    # 3 — Single fragment
     single = _yt_base()
     idx = single.index("--ignore-config") + 1
     single.insert(idx, "1")
     single.insert(idx, "--concurrent-fragments")
     fallback_commands.append({"command": single, "label": "yt-dlp (YouTube, single fragment)"})
+
+    # 4 — Higher bounded retries (infinite hangs the chain on rate limits)
+    retry = _yt_base()
+    retry.extend(["--retries", "25", "--fragment-retries", "25", "--extractor-retries", "10"])
+    fallback_commands.append({"command": retry, "label": "yt-dlp (YouTube, max retries)"})
 
     task = task_class(
         message={**message, "url": youtube_url, "spotifyMetadata": metadata},

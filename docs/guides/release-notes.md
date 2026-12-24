@@ -1,8 +1,8 @@
 # Release Notes
 
 > Template for GitHub Releases. Copy the sections you need into the release body and delete
-> the rest. The CI badge at the top of the README is the only automation attached to this
-> file — there is no release workflow and no installer artifact.
+> the rest. Pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds and
+> tests `dist/qwin-portable.zip` and attaches it to the GitHub release.
 
 ## What's Changed
 
@@ -34,10 +34,11 @@
 
 ## Install
 
-There is no packaged installer. To install a release, follow
-[Installation Guide](installation.md): run `npm run setup`, then load `dist/yandex` (Yandex) or
-`dist/chromium` (Chrome and other Chromium forks) as an unpacked extension.
+For Windows x64 (Yandex Browser), download `qwin-portable.zip` from the release assets and
+follow [Installation Guide](installation.md). To build from source, run `npm run setup`, then
+load `dist/yandex` (Yandex) or `dist/chromium` (Chrome and other Chromium forks) as an
+unpacked extension.
 
 ## Full Changelog
 
-https://github.com/qwin-video-downloader/qwin/compare/v...v
+https://github.com/Drakaniia/qwin/compare/v...v

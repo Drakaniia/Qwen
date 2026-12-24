@@ -1,6 +1,25 @@
 # Installation And Browser Setup
 
-## Install The Native Helper
+## Offline Windows x64 install (1.0.4 and later)
+
+1. Extract the entire `qwin-portable.zip` and run `install.bat`. Keep the window open.
+   Setup copies the files into `%LOCALAPPDATA%\Qwin\app` and registers the helper for this user.
+2. In your usual Yandex profile, open `browser://extensions` if needed and enable Developer mode.
+   Choose **Load unpacked** or **Upload unpacked extension**. Select
+   `%LOCALAPPDATA%\Qwin\app\extension`. If that folder is already loaded, click **Reload**.
+   Removing an older copy may clear its settings and history. Save anything important first.
+3. Open Qwin. Setup waits two minutes for the extension to acknowledge a fresh helper reply.
+   After a timeout, run `verify.bat` from the extracted bundle and open Qwin again.
+4. Close and reopen Yandex normally. Repeat `verify.bat` in the same profile.
+   [Yandex may disable unverified extensions at startup](https://yandex.com/support/browser/en/security/check-extensions).
+   Review any warning before re-enabling Qwin.
+
+To repair the helper without opening Yandex, run `install.bat --helper-only` from Command Prompt.
+This also refreshes the local extension files. Exit code 0 means the requested check passed,
+1 means setup failed, and 2 means the browser connection remains unconfirmed.
+The extracted folder is only needed for repairs and verification. Leave the installed folder in place.
+
+## Install The Native Helper From Source
 
 1. Open **Git Bash** (ships with Git for Windows) and go to the project root:
 
@@ -82,8 +101,7 @@ The fixed ID comes from the `key` field in `config\extension\manifest.chromium.j
 the build copies to `dist\<target>\manifest.json`. Native messaging registration depends on
 that exact ID, so changing `key` breaks the helper.
 
-`scripts\load-extension.ps1` restarts Yandex with `dist\yandex` pre-loaded, if that is quicker
-than clicking through the UI.
+`scripts\load-extension.ps1` opens the extension manager and highlights the developer build in Explorer.
 
 ## Verify The Helper
 

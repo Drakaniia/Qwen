@@ -7,6 +7,7 @@ from spotify_metadata import is_spotify_url
 from spotify_resolver import resolve_spotify_formats
 
 from browser_context import remove_temp_files, write_cookie_file_from_headers
+from media_resolver import drop_referrer_if_hotlinked
 from native_paths import validate_download_url
 from native_protocol import HostError, send_native_message
 from process_control import creation_flags
@@ -36,6 +37,7 @@ def run_format_list(
     validate_download_url(url)
 
     request_headers = message.get("requestHeaders")
+    referer = message.get("pageUrl")
     cookies_file = write_cookie_file_from_headers(url, request_headers)
     temp_files = [cookies_file] if cookies_file else []
 
@@ -57,7 +59,7 @@ def run_format_list(
     def execute_yt_dlp(nocheckcertificate=False):
         command = build_formats_command(
             url=url,
-            referer=message.get("pageUrl"),
+            referer=referer,
             user_agent=message.get("userAgent"),
             request_headers=request_headers,
             cookies_file=cookies_file,
@@ -84,6 +86,17 @@ def run_format_list(
             details = (completed.stderr or completed.stdout or "").strip()
             if "CERTIFICATE_VERIFY_FAILED" in details:
                 completed = execute_yt_dlp(nocheckcertificate=True)
+            elif any(code in details for code in ("403", "451", "471")):
+                new_headers, new_referer = drop_referrer_if_hotlinked(
+                    url,
+                    request_headers,
+                    referer,
+                    message.get("userAgent") or "",
+                    message.get("format") or "",
+                )
+                if (new_headers, new_referer) != (request_headers, referer):
+                    request_headers, referer = new_headers, new_referer
+                    completed = execute_yt_dlp(nocheckcertificate=False)
     except subprocess.TimeoutExpired as exc:
         raise HostError("Timed out while asking yt-dlp for available qualities.") from exc
     except OSError as exc:

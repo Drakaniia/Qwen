@@ -233,6 +233,23 @@ async function resolveMediaCandidatesForSource(
   }
 
   const rawCandidates: NativeCandidate[] = [];
+
+  // If a page-fallback row fails, reuse any real stream already captured on the same tab
+  // (e.g. via webRequest or page_hook after the player started loading).
+  if (isPageFallbackVideo(sourceVideo) && typeof deps.getVisibleVideosForTab === "function") {
+    for (const variant of tabStreamCandidates(tabId, sourceVideo, attemptedUrls, deps)) {
+      rawCandidates.push({
+        url: variant.url,
+        format: variant.format,
+        source: variant.source,
+        contentType: variant.contentType,
+        title: variant.title,
+        bitrate: variant.bitrate ?? undefined,
+        confidence: 98,
+      });
+    }
+  }
+
   let title = "";
   for (const url of resolverUrls) {
     const requestId = `resolve_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -311,6 +328,87 @@ async function resolveMediaCandidatesForSource(
   }
 
   return candidates.sort((left, right) => Number(right.confidence || 0) - Number(left.confidence || 0));
+}
+
+function isPageFallbackVideo(video: Pick<VideoRecord, "source" | "format">): boolean {
+  return video?.source === "page-fallback" || String(video?.format || "").toUpperCase() === "PAGE";
+}
+
+function streamFormatRank(format: string | undefined): number {
+  const f = String(format || "").toUpperCase();
+  if (f === "M3U8" || f === "MPD") return 0;
+  if (f === "PAGE") return 2;
+  return 1;
+}
+
+/**
+ * Rank downloadable streams on the same tab that can stand in for an opaque or failed page row.
+ * Prefers same frameUrl, then same pageUrl (without conflicting frameUrl), and refuses to guess
+ * across other frames when multiple distinct videos exist on the tab.
+ */
+function rankTabStreamCandidates(
+  videos: VideoRecord[],
+  target: VideoRecord,
+  variantsForVideo: (video: VideoRecord) => VideoRecord[],
+  accept?: (variant: VideoRecord) => boolean,
+): VideoRecord[] {
+  const sameFrame: VideoRecord[] = [];
+  const samePage: VideoRecord[] = [];
+  const other: Array<{ parentId: string; variant: VideoRecord }> = [];
+
+  for (const tabVideo of videos) {
+    for (const variant of variantsForVideo(tabVideo)) {
+      if (variant.id === target.id || variant.downloadable === false || !/^https?:/i.test(variant.url || "")) {
+        continue;
+      }
+      if (accept && !accept(variant)) {
+        continue;
+      }
+      if (target.frameUrl && variant.frameUrl && variant.frameUrl === target.frameUrl) {
+        sameFrame.push(variant);
+      } else if (
+        target.pageUrl &&
+        variant.pageUrl === target.pageUrl &&
+        (!target.frameUrl || !variant.frameUrl || variant.frameUrl === target.frameUrl)
+      ) {
+        samePage.push(variant);
+      } else {
+        other.push({ parentId: tabVideo.id || variant.id, variant });
+      }
+    }
+  }
+
+  const byFormat = (left: VideoRecord, right: VideoRecord) =>
+    streamFormatRank(left.format) - streamFormatRank(right.format);
+
+  if (sameFrame.length) return sameFrame.sort(byFormat);
+  if (samePage.length) return samePage.sort(byFormat);
+
+  const distinctParents = new Set(other.map((entry) => entry.parentId));
+  if (distinctParents.size === 1) {
+    return other.map((entry) => entry.variant).sort(byFormat);
+  }
+  return [];
+}
+
+function tabStreamCandidates(
+  tabId: TabId,
+  target: VideoRecord,
+  attemptedUrls: Set<string>,
+  deps: DownloadFallbackDeps,
+): VideoRecord[] {
+  if (typeof deps.getVisibleVideosForTab !== "function") {
+    return [];
+  }
+  return rankTabStreamCandidates(deps.getVisibleVideosForTab(tabId), target, deps.variantsForVideo, (variant) => {
+    const norm = deps.normalizeUrl(variant.url || "");
+    return Boolean(
+      norm &&
+      !attemptedUrls.has(norm) &&
+      !isPageFallbackVideo(variant) &&
+      deps.isDownloadableUrl(norm, variant.contentType || ""),
+    );
+  });
 }
 
 /**
@@ -401,6 +499,20 @@ async function fallbackVideoForDownload(
     }
   }
 
+  if (isPageFallbackVideo(failedVideo) && typeof deps.getVisibleVideosForTab === "function") {
+    const streamFallback = tabStreamCandidates(tabId, failedVideo, attemptedUrls, deps)[0];
+    if (streamFallback) {
+      const normalizedUrl = deps.normalizeUrl(streamFallback.url || "");
+      return {
+        ...streamFallback,
+        id: streamFallback.id || deps.hashId(normalizedUrl),
+        groupId: groupedVideo.id || failedVideo.groupId || failedVideo.id,
+        groupVariants: deps.variantsForVideo(groupedVideo),
+        fallbackReason: "tab-detected-stream",
+      };
+    }
+  }
+
   const pageFallback = pageFallbackVideoForSource(failedVideo, attemptedUrls, deps);
   if (pageFallback) {
     return {
@@ -430,6 +542,7 @@ export {
   isHardAccessError,
   isRetryableSourceError,
   pageFallbackVideoForSource,
+  rankTabStreamCandidates,
   resolveMediaCandidatesForSource,
   userFriendlyDownloadError,
 };

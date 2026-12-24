@@ -41,6 +41,9 @@ const targets = {
       plugins: [cssTextPlugin()],
     },
   },
+  page_hook: {
+    entryPoints: [resolve(rootDir, "src/content/page_hook.ts")],
+  },
   background: {
     entryPoints: [resolve(rootDir, "src/background/background.ts")],
   },

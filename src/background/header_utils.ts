@@ -37,7 +37,7 @@ const MAX_CAPTURED_REQUEST_HEADERS = 250;
  * 4096 bytes keeps all common cookies (session, pref, SAPISID, etc.)
  * while staying well under typical 8 KB server limits.
  */
-const MAX_COOKIE_HEADER_LENGTH = 4096;
+const MAX_COOKIE_HEADER_LENGTH = 16384;
 
 // ── State ────────────────────────────────────────────────────────────────
 
@@ -74,11 +74,11 @@ function canonicalHeaderName(name: string): string {
     .join("-");
 }
 
-function cleanHeaderValue(value: unknown): string {
+function cleanHeaderValue(value: unknown, maxLength = 8192): string {
   const text = String(value || "")
     .replace(/[\r\n]/g, " ")
     .trim();
-  return text.length > 8192 ? text.slice(0, 8192) : text;
+  return text.length > maxLength ? text.slice(0, maxLength) : text;
 }
 
 function addNativeHeader(
@@ -88,7 +88,8 @@ function addNativeHeader(
   overwrite = false,
 ): void {
   const normalizedName = normalizeHeaderName(name);
-  const cleanedValue = cleanHeaderValue(value);
+  const maxLen = normalizedName === "cookie" ? MAX_COOKIE_HEADER_LENGTH : 8192;
+  const cleanedValue = cleanHeaderValue(value, maxLen);
   if (!normalizedName || !cleanedValue || !NATIVE_HEADER_NAMES.has(normalizedName)) {
     return;
   }
@@ -153,9 +154,16 @@ function pageOrigin(pageUrl: string): string {
   }
 }
 
-async function cookieHeaderForUrl(url: string): Promise<string> {
+function sameSiteParentHost(leftHost: string, rightHost: string): boolean {
+  const a = leftHost.toLowerCase();
+  const b = rightHost.toLowerCase();
+  return Boolean(a && b && a !== b && (a.endsWith(`.${b}`) || b.endsWith(`.${a}`)));
+}
+
+async function cookieHeaderForUrl(url: string, pageUrl = ""): Promise<string> {
+  let parsed: URL;
   try {
-    const parsed = new URL(url);
+    parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol)) {
       return "";
     }
@@ -168,12 +176,37 @@ async function cookieHeaderForUrl(url: string): Promise<string> {
   // wrong for `getAll` and `src/shared/browser_api.ts` owns that signature, so the
   // workaround lives at the one call site instead of leaking into the shim.
   const cookies = await browserApi.cookies.getAll({ url } as unknown as chrome.cookies.CookieDetails);
-  let cookieStr = cookies
+  const allCookies = [...cookies];
+  try {
+    const pageParsed = pageUrl ? new URL(pageUrl) : null;
+    if (
+      pageParsed &&
+      ["http:", "https:"].includes(pageParsed.protocol) &&
+      sameSiteParentHost(parsed.hostname, pageParsed.hostname)
+    ) {
+      const pageCookies = await browserApi.cookies.getAll({
+        url: pageUrl,
+      } as unknown as chrome.cookies.CookieDetails);
+      allCookies.push(...pageCookies);
+    }
+  } catch (_error) {
+    // Ignore invalid pageUrl.
+  }
+
+  const seenNames = new Set<string>();
+  let cookieStr = allCookies
     .filter((cookie: chrome.cookies.Cookie) => cookie && cookie.name)
     .sort(
       (left: chrome.cookies.Cookie, right: chrome.cookies.Cookie) =>
         String(right.path || "").length - String(left.path || "").length,
     )
+    .filter((cookie: chrome.cookies.Cookie) => {
+      if (seenNames.has(cookie.name)) {
+        return false;
+      }
+      seenNames.add(cookie.name);
+      return true;
+    })
     .map((cookie: chrome.cookies.Cookie) => `${cookie.name}=${cookie.value || ""}`)
     .join("; ");
 
@@ -203,9 +236,9 @@ async function nativeRequestHeadersForVideo(videoUrl: string, pageUrl: string): 
   addNativeHeader(headerMap, "Accept", "*/*");
   addNativeHeader(headerMap, "Accept-Language", "en-US,en;q=0.9");
 
-  const cookieHeader = await cookieHeaderForUrl(videoUrl);
+  const cookieHeader = await cookieHeaderForUrl(videoUrl, pageUrl);
   if (cookieHeader) {
-    addNativeHeader(headerMap, "Cookie", cookieHeader);
+    addNativeHeader(headerMap, "Cookie", cookieHeader, true);
   }
 
   return Array.from(headerMap.values());

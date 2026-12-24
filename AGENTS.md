@@ -97,9 +97,12 @@ qwin/
 `../shared/qwin_overlay.css` itself, the way `downloads-main.tsx` and `options-main.tsx`
 already did. `src/ui/` is the whole design system — if it is not there, it does not exist.
 
-`tools/` and `packaging/` **do not exist**. `tools/` is created by `scripts/install.sh` at
-install time to hold `aria2c.exe` and `N_m3u8DL-RE.exe`; it is gitignored and absent from a
-fresh clone. There is no installer/packaging pipeline.
+`tools/` is gitignored. The source installer and release workflow populate it with
+`aria2c.exe` and `N_m3u8DL-RE.exe`. The release workflow builds `dist/qwin-portable.zip`
+via `scripts/package-portable.ps1` and checks the extracted ZIP with `scripts/test-portable.py`.
+The offline installer in `scripts/portable/` uses the embedded Python and installs under
+`%LOCALAPPDATA%\Qwin\app`. The first load needs Yandex's extension manager. Never force-close
+the user's browser or count a direct host ping as a browser connection.
 
 ## DESIGN SYSTEM
 
@@ -171,9 +174,9 @@ spring here is a bug" — so `useResize` writes `document.body.style.width` dire
 | **Filter lists**               | `src/shared/filter_list_*.ts`, `src/background/filter_integration.ts`   | uBO + EasyList patterns, 5-day / 1-day refresh                                                                                                       |
 | **Overlay tokens**             | `src/shared/qwin_overlay.css`                                           | `:host`-scoped copy of `theme.css`'s palette. `tests/js/content/overlay_tokens.test.ts` diffs the two hex sets so they cannot drift.                 |
 | **Build**                      | `scripts/build-extension.ps1`, `scripts/build-bundles.js`               | Owns `dist/`                                                                                                                                         |
-| **Tests**                      | `tests/js/**`, `tests/native/**`                                        | 1118 vitest tests / 31 files; 9 pytest tests / 2 files                                                                                               |
+| **Tests**                      | `tests/js/**`, `tests/native/**`                                        | 1415 vitest tests / 60 files; 221 pytest tests / 18 files                                                                                            |
 
-## BUILD TOPOLOGY — two bundlers, three artifacts
+## BUILD TOPOLOGY — two bundlers, four artifacts
 
 This is the load-bearing structural fact. Do not "simplify" it.
 
@@ -181,13 +184,14 @@ This is the load-bearing structural fact. Do not "simplify" it.
 src/popup/{popup,downloads,options}.html + main.tsx
         ──Vite (ESM)──────────────────▶ dist/bundled/src/popup/**
 
+src/content/page_hook.ts     ──esbuild (IIFE)──▶ page_hook.bundle.js
 src/content/content.ts       ──esbuild (IIFE)──▶ content.bundle.js
 src/background/background.ts ──esbuild (IIFE)──▶ background.bundle.js
 
               ┌──────── scripts/build-extension.ps1 ────────┐
               │ vite build → node build-bundles.js → wipe   │
               │ dist/<target> → copy the built popup pages,  │
-              │ the two esbuild bundles, the native-host    │
+              │ the three esbuild bundles, the native-host   │
               │ installers and the manifest. No Python, no   │
               │ __pycache__, no unbundled .js.               │
               └──────────────────────────────────────────────┘
@@ -353,6 +357,12 @@ Node 24, Python 3.x) runs lint + Prettier check + Ruff check, typecheck + build,
 test suites.
 
 ## MANUAL VERIFICATION (Yandex first)
+
+For a portable release, extract the final ZIP and run `install.bat`. Load the installed
+`%LOCALAPPDATA%\Qwin\app\extension` folder in Yandex and confirm setup receives the extension's
+acknowledgement. Restart normally in the same profile, run `verify.bat`, and open Qwin again.
+The automated ZIP test simulates the extension protocol. Only the manual check covers browser
+approval, activation and persistence.
 
 `browser://extensions` → reload. Per the AGENTS.md Yandex-first rule, confirm in Yandex before
 Chrome:

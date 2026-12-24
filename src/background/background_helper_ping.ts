@@ -127,9 +127,28 @@ export function pingNativeHost(hostName: string): Promise<PingResult> {
       finish({ ok: false, error: "Native helper did not respond." });
     }, 5000);
 
+    const yandexExtensionId = /YaBrowser\//i.test(navigator.userAgent) ? browserApi.raw.runtime.id : undefined;
+    let confirmingSetup = false;
     port.onMessage.addListener((raw) => {
-      const message = raw as { id?: string; type?: string; version?: string; dependencies?: Record<string, unknown> };
+      const message = raw as {
+        id?: string;
+        type?: string;
+        version?: string;
+        dependencies?: Record<string, unknown>;
+        setupToken?: string;
+      };
       if (message && message.id === id && message.type === "pong") {
+        if (!confirmingSetup && yandexExtensionId && message.setupToken) {
+          // Wait for the second pong before disconnecting so the acknowledgement reaches the host.
+          confirmingSetup = true;
+          try {
+            port.postMessage({ type: "ping", id, yandexExtensionId, setupToken: message.setupToken });
+          } catch (error) {
+            clearTimeout(timeout);
+            finish({ ok: false, error: (error as Error).message });
+          }
+          return;
+        }
         clearTimeout(timeout);
         finish({ ok: true, version: message.version, dependencies: message.dependencies || {} });
       }
@@ -146,7 +165,7 @@ export function pingNativeHost(hostName: string): Promise<PingResult> {
     });
 
     try {
-      port.postMessage({ type: "ping", id });
+      port.postMessage({ type: "ping", id, yandexExtensionId });
     } catch (error) {
       clearTimeout(timeout);
       finish({ ok: false, error: (error as Error)?.message || String(error) });

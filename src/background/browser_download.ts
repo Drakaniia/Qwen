@@ -7,17 +7,27 @@
 
 import type { VideoRecord } from "./types.js";
 
+const NON_BROWSER_DOWNLOADABLE_FORMATS = new Set([
+  "M3U8",
+  "MPD",
+  "HLS",
+  "DASH",
+  "ISM",
+  "SMOOTH",
+  "PAGE",
+  "YOUTUBE",
+]);
+
 /**
  * Check whether a video format can be downloaded directly via the
  * browser's chrome.downloads API (i.e., it's a direct media URL and
- * not a streaming format like HLS or DASH).
+ * not a streaming manifest or webpage).
  *
  * @param format - The format string (e.g. "MP4", "M3U8"), or null/undefined.
  * @returns true if the format is suitable for browser download.
  */
 function isBrowserDownloadableFormat(format: string | null | undefined): boolean {
-  const f = String(format || "").toUpperCase();
-  return f !== "M3U8" && f !== "MPD" && f !== "HLS" && f !== "DASH" && f !== "ISM" && f !== "SMOOTH";
+  return !NON_BROWSER_DOWNLOADABLE_FORMATS.has(String(format || "").toUpperCase());
 }
 
 /**

@@ -388,3 +388,32 @@ def test_resolve_streamlink_command_requires_requests(monkeypatch):
     )
     monkeypatch.setattr(shutil, "which", lambda _name: None)
     assert yt_dlp_dependencies.resolve_streamlink_command() is None
+
+
+def test_youtube_ejs_options_include_js_runtime(monkeypatch):
+    """YouTube commands must enable a detected JS runtime for EJS n-challenge solving."""
+    import shutil
+    import yt_dlp_command
+
+    monkeypatch.setattr(shutil, "which", lambda name: r"C:\nodejs\node.exe" if name == "node" else None)
+    cmd = []
+    yt_dlp_command.append_youtube_ejs_options(cmd, "https://www.youtube.com/watch?v=XR0zx5NUu-I")
+    assert cmd == ["--remote-components", "ejs:github", "--js-runtimes", r"node:C:\nodejs\node.exe"]
+
+    non_yt = []
+    yt_dlp_command.append_youtube_ejs_options(non_yt, "https://example.com/video.mp4")
+    assert non_yt == []
+
+
+def test_fallback_variants_bound_retries_and_try_single_fragment_first():
+    """Unbounded `--retries infinite` traps a rate-limited 503 job forever."""
+    variants = build_yt_dlp_fallback_variants(
+        url="https://example.com/master.m3u8",
+        download_dir="C:/downloads",
+    )
+    for variant in variants:
+        assert "infinite" not in variant["command"], f"{variant['label']} uses unbounded retries"
+    labels = [variant["label"] for variant in variants]
+    assert labels.index("yt-dlp (single fragment)") < labels.index("yt-dlp (max retries)")
+
+

@@ -519,63 +519,79 @@ class DownloadTask:
                     if artifact_root and not self.artifact_root:
                         self.artifact_root = artifact_root
 
-                    # ── Validate the output (a Cloudflare page saved as "video") ──────
-                    # Only the job's own output file is read, and only that one file is
-                    # removed. Fragments need no scan: yt-dlp runs with
-                    # --no-keep-fragments, and a stream backend's fragments live in the
-                    # job's own reserved folder.
-                    if self.final_path and self._output_is_cloudflare_page(self.final_path):
-                        self.logger.attempt_line(
-                            self.id,
-                            "Downloaded file is a Cloudflare challenge page (anti-bot protection), not media.",
-                        )
-                        self._discard_job_file(self.final_path)
-                        self.set_state("error")
+                    # Some backends (e.g. N_m3u8DL-RE on segment count mismatch) exit 0
+                    # after printing ERROR: Failed and leaving no output file.
+                    output_missing = bool(self.final_path) and (
+                        not Path(self.final_path).is_file() or Path(self.final_path).stat().st_size == 0
+                    )
+                    if not output_missing:
+                        # ── Validate the output (a Cloudflare page saved as "video") ──────
+                        # Only the job's own output file is read, and only that one file is
+                        # removed. Fragments need no scan: yt-dlp runs with
+                        # --no-keep-fragments, and a stream backend's fragments live in the
+                        # job's own reserved folder.
+                        if self.final_path and self._output_is_cloudflare_page(self.final_path):
+                            self.logger.attempt_line(
+                                self.id,
+                                "Downloaded file is a Cloudflare challenge page (anti-bot protection), not media.",
+                            )
+                            self._discard_job_file(self.final_path)
+                            self.set_state("error")
+                            duration = time.time() - self.start_time
+                            err_msg = (
+                                "Download blocked by Cloudflare anti-bot protection. Unable to download this video."
+                            )
+                            self.logger.error(
+                                download_id=self.id,
+                                error_text=err_msg,
+                                duration_seconds=duration,
+                                attempt_number=attempt_num,
+                            )
+                            self.send_message(
+                                {
+                                    "type": "error",
+                                    "status": "error",
+                                    "filepath": "",
+                                    "artifactRoot": "",
+                                    "error": err_msg,
+                                }
+                            )
+                            return
+
+                        self.set_state("done")
                         duration = time.time() - self.start_time
-                        err_msg = "Download blocked by Cloudflare anti-bot protection. Unable to download this video."
-                        self.logger.error(
+                        self.logger.complete(
                             download_id=self.id,
-                            error_text=err_msg,
+                            filepath=self.final_path or "",
+                            artifact_root=self.artifact_root or "",
                             duration_seconds=duration,
-                            attempt_number=attempt_num,
+                            message="Download complete.",
                         )
                         self.send_message(
                             {
-                                "type": "error",
-                                "status": "error",
-                                "filepath": "",
-                                "artifactRoot": "",
-                                "error": err_msg,
+                                "type": "done",
+                                "status": "done",
+                                "filepath": self.final_path,
+                                "artifactRoot": (
+                                    self.artifact_root or (str(Path(self.final_path).parent) if self.final_path else "")
+                                ),
+                                "message": "Download complete.",
                             }
                         )
                         return
 
-                    self.set_state("done")
-                    duration = time.time() - self.start_time
-                    self.logger.complete(
-                        download_id=self.id,
-                        filepath=self.final_path or "",
-                        artifact_root=self.artifact_root or "",
-                        duration_seconds=duration,
-                        message="Download complete.",
-                    )
-                    self.send_message(
-                        {
-                            "type": "done",
-                            "status": "done",
-                            "filepath": self.final_path,
-                            "artifactRoot": (
-                                self.artifact_root or (str(Path(self.final_path).parent) if self.final_path else "")
-                            ),
-                            "message": "Download complete.",
-                        }
-                    )
-                    return
+                    self.final_path = None
+                    self.current_path = None
+                    self.artifact_root = None
 
-                # exit_code != 0 — gather error details
+                # exit_code != 0 (or exit 0 with no output file) — gather error details
                 details = "\n".join(item for item in self.recent_lines if item).strip()
                 if not details:
-                    details = f"yt-dlp exited with status {exit_code}."
+                    details = (
+                        f"{label} exited 0 without producing an output file."
+                        if exit_code == 0
+                        else f"yt-dlp exited with status {exit_code}."
+                    )
 
                 # Check if audio post-processing failed but the original file exists
                 # (--no-post-overwrites / --keep-video keeps the original download)
@@ -673,7 +689,7 @@ class DownloadTask:
             )
         finally:
             remove_temp_files(self.temp_files)
-            for folder in self.owned_dirs:
+            for folder in (*self.owned_dirs, str(Path(self.download_dir) / ".qwin-temp")):
                 try:
                     os.rmdir(folder)  # only succeeds when empty: never removes a file
                 except OSError:
@@ -842,6 +858,7 @@ class DownloadTask:
         `<dir>/Video` folder holding other jobs' finished files.
         """
         targets = [Path(folder) for folder in self.owned_dirs]
+        qwin_temp = Path(self.download_dir) / ".qwin-temp"
         for raw_path, existed_before in self.announced_paths.items():
             path = Path(raw_path)
             # A `.part` / `.aria2` / `.ytdl` file is never a finished download, so it is
@@ -849,12 +866,17 @@ class DownloadTask:
             # creating it).
             if not existed_before or path.name.endswith(_PARTIAL_SUFFIXES):
                 targets.append(path)
-            targets.extend(Path(f"{raw_path}{suffix}") for suffix in _PARTIAL_SUFFIXES)
-            targets.append(path.with_name(f"{path.stem}.temp{path.suffix}"))
-            try:
-                targets.extend(path.parent.glob(f"{glob_escape(path.name)}.part-Frag*"))
-            except (OSError, ValueError):
-                pass
+            search_dirs = [path.parent]
+            if qwin_temp.is_dir() and qwin_temp != path.parent:
+                search_dirs.append(qwin_temp)
+                targets.append(qwin_temp / path.name)
+            for folder in search_dirs:
+                targets.extend(folder / f"{path.name}{suffix}" for suffix in _PARTIAL_SUFFIXES)
+                targets.append(folder / f"{path.stem}.temp{path.suffix}")
+                try:
+                    targets.extend(folder.glob(f"{glob_escape(path.name)}.part-Frag*"))
+                except (OSError, ValueError):
+                    pass
         unique = []
         for target in targets:
             if target not in unique:
@@ -893,6 +915,11 @@ class DownloadTask:
                 errors.append(f"{resolved}: {exc}")
                 continue
             cleanup["artifactCleanupDeleted"].append(str(resolved))
+
+        try:
+            os.rmdir(Path(self.download_dir) / ".qwin-temp")
+        except OSError:
+            pass
 
         if not cleanup["artifactCleanupDeleted"] and (self.current_path or self.final_path):
             cleanup["artifactCleanupMissing"].append(str(self.current_path or self.final_path))

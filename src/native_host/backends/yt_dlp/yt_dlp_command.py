@@ -1,3 +1,4 @@
+import shutil
 from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -98,9 +99,22 @@ def is_youtube_collection_url(url):
     return bool(parse_qs(parsed.query or "").get("list"))
 
 
+YOUTUBE_JS_RUNTIMES = (
+    ("deno", "deno"),
+    ("node", "node"),
+    ("bun", "bun"),
+    ("quickjs", "qjs"),
+)
+
+
 def append_youtube_ejs_options(command, url):
     if is_youtube_url(url):
         command.extend(["--remote-components", YOUTUBE_REMOTE_COMPONENTS])
+        for runtime, binary in YOUTUBE_JS_RUNTIMES:
+            runtime_path = shutil.which(binary)
+            if runtime_path:
+                command.extend(["--js-runtimes", f"{runtime}:{runtime_path}"])
+                break
 
 
 def append_generic_impersonation_options(command):
@@ -188,7 +202,9 @@ def build_yt_dlp_command(
         "240",
         "--paths",
         f"home:{download_root}",
-        # Leave temp unset so HLS/DASH fragments are written beside the templated output.
+        # HLS/DASH .part-FragN files go in a subfolder of the download dir (same drive, cheap final move).
+        "--paths",
+        f"temp:{Path(download_root) / '.qwin-temp'}",
         "--concurrent-fragments",
         str(fragment_count),
         "--no-keep-fragments",
@@ -719,12 +735,7 @@ def build_yt_dlp_fallback_variants(**build_kwargs):
     if no_imp_cmd != variants[0]["command"] and no_imp_cmd != geo_cmd:
         variants.append({"command": no_imp_cmd, "label": "yt-dlp (no impersonate)"})
 
-    # 4 — Maximum retries for transient failures
-    retry_cmd = list(base)
-    retry_cmd.extend(["--retries", "infinite", "--fragment-retries", "infinite", "--extractor-retries", "10"])
-    variants.append({"command": retry_cmd, "label": "yt-dlp (max retries)"})
-
-    # 5 — Single-threaded fragments (servers blocking concurrent downloads)
+    # 4 — Single-threaded fragments (servers blocking concurrent downloads)
     single_cmd = build_yt_dlp_command(**{**build_kwargs, "concurrent_fragments": 1})
     variants.append(
         {
@@ -732,6 +743,11 @@ def build_yt_dlp_fallback_variants(**build_kwargs):
             "label": "yt-dlp (single fragment)",
         }
     )
+
+    # 5 — Higher bounded retries for transient failures (infinite hangs the chain on 503s)
+    retry_cmd = list(base)
+    retry_cmd.extend(["--retries", "25", "--fragment-retries", "25", "--extractor-retries", "10"])
+    variants.append({"command": retry_cmd, "label": "yt-dlp (max retries)"})
 
     # 6 — Force generic extractor (when the site-specific extractor misbehaves)
     generic_cmd = list(base)

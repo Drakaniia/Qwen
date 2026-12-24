@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Qwin Video Downloader",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "minimum_chrome_version": "148",
   "description": "Detects playable video URLs on the current page and sends them to a local yt-dlp helper for downloading.",
   "icons": {
@@ -31,6 +31,14 @@
     "open_in_tab": true
   },
   "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["src/content/page_hook.bundle.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true,
+      "match_about_blank": true
+    },
     {
       "matches": ["<all_urls>"],
       "js": ["src/content/content.bundle.js"],

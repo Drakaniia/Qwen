@@ -190,12 +190,25 @@ export function registerDownloadHandlers(ctx: BackgroundContext): void {
     async handle(message: HandlerMessage<MessageOf<"getFormatsForUrl">>) {
       const { sender } = message;
       const tabId = senderTabId(message, sender);
-      const video = await addDetectedVideo(tabId, {
-        ...(message.video || {}),
-        pageUrl: (message.video && message.video.pageUrl) || (sender.tab && sender.tab.url) || "",
-        frameUrl: sender.url || "",
-        source: (message.video && message.video.source) || "overlay",
-      });
+      // Reuse the stored record (as the popup's getVideoFormats does) so the overlay and
+      // popup enumerate the same video with the same headers/frame context.
+      const picked = message.video as { id?: string; url?: string } | undefined;
+      const stored = picked
+        ? (await getTabVideos(tabId)).find(
+            (item) =>
+              (picked.id &&
+                (item.id === picked.id || variantsForVideo(item).some((variant) => variant.id === picked.id))) ||
+              (picked.url && item.url === picked.url),
+          )
+        : undefined;
+      const video =
+        stored ||
+        (await addDetectedVideo(tabId, {
+          ...(message.video || {}),
+          pageUrl: (message.video && message.video.pageUrl) || (sender.tab && sender.tab.url) || "",
+          frameUrl: sender.url || "",
+          source: (message.video && message.video.source) || "overlay",
+        }));
       if (!video) {
         throw new Error("That media was filtered as an ad, GIF-style clip, or unsupported URL.");
       }

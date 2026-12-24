@@ -49,7 +49,7 @@ const DONE_NEW = {
   format: "MP4",
   url: "https://cdn.example.com/new.mp4",
   filepath: "C:/out/new.mp4",
-  updatedAt: NOW - 60 * 60 * 1000,
+  updatedAt: NOW,
 };
 
 let sent: Array<Record<string, unknown>> = [];

@@ -1,5 +1,6 @@
 import html
 import re
+from urllib.error import HTTPError
 from urllib.parse import unquote, urljoin, urlparse
 from urllib.request import Request, urlopen
 
@@ -43,7 +44,7 @@ JS_STRING_RE = r"[`'\"]([^`'\"]+)[`'\"]"
 def decode_candidate_url(value):
     text = str(value or "").strip().replace("\\/", "/")
     text = html.unescape(text).replace("\\u0026", "&")
-    text = re.sub(r"[),.;]+$", "", text)
+    text = re.sub(r"[),.;\\]+$", "", text)
     for _index in range(2):
         decoded = unquote(text)
         if decoded == text:
@@ -147,8 +148,12 @@ def extract_dynamic_loader_candidates(text, base_url, seen=None):
         decoded = decode_candidate_url(s)
         # Loader bases often contain tokens like 'm3u8', 'loader', 'playlist', or 'xs1.php' (generic pattern).
         # They usually end with a parameter marker like 'data=' or a path separator.
-        if decoded.startswith(("http", "//", "/")) and any(
-            token in decoded.lower() for token in ["loader", "m3u8", "playlist", "manifest", "xs1.php", "stream"]
+        if (
+            decoded.startswith(("http", "//", "/"))
+            and decoded.endswith(("=", "/", "?", "&"))
+            and any(
+                token in decoded.lower() for token in ["loader", "m3u8", "playlist", "manifest", "xs1.php", "stream"]
+            )
         ):
             loaders.append(decoded)
         # Video IDs are typically 10-64 characters of alphanumeric or safe characters.
@@ -161,9 +166,7 @@ def extract_dynamic_loader_candidates(text, base_url, seen=None):
     for loader in loaders:
         loader_url = absolute_candidate_url(loader, base_url)
         for video_id in ids:
-            url = (
-                urljoin(loader_url, video_id) if not loader_url.endswith(("=", "/", "?")) else f"{loader_url}{video_id}"
-            )
+            url = f"{loader_url}{video_id}"
             if url in seen_urls:
                 continue
             try:
@@ -226,11 +229,126 @@ def request_headers_for_resolver(message):
     return headers
 
 
+class _BytesResponse:
+    def __init__(self, headers, content):
+        self.headers = headers
+        self._content = content
+        self._offset = 0
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            chunk = self._content[self._offset :]
+            self._offset = len(self._content)
+            return chunk
+        chunk = self._content[self._offset : self._offset + n]
+        self._offset += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def open_url(request, timeout, urlopen_fn=urlopen):
+    try:
+        return urlopen_fn(request, timeout=timeout)
+    except HTTPError as exc:
+        if urlopen_fn is not urlopen or exc.code not in {403, 429, 503}:
+            raise
+        try:
+            from curl_cffi import requests as curl_requests
+        except ImportError:
+            raise exc
+        method = request.get_method() if hasattr(request, "get_method") else "GET"
+        resp = curl_requests.request(
+            method,
+            request.full_url,
+            headers=dict(request.headers),
+            impersonate="chrome",
+            timeout=timeout,
+        )
+        if resp.status_code >= 400:
+            raise exc
+        return _BytesResponse(resp.headers, resp.content)
+
+
+REFERRER_HEADER_NAMES = {"referer", "origin"}
+HOTLINK_STATUS_CODES = {403, 451, 471}
+HOTLINK_PROBE_TIMEOUT_SECONDS = 3
+MEDIA_PATH_RE = re.compile(r"\.(?:m3u8|mpd|mp4|m4v|webm|ts|m4s)$", re.IGNORECASE)
+
+
+STREAM_FORMATS = {"M3U8", "MPD", "MP4", "M4V", "WEBM", "HLS", "DASH"}
+
+
+def drop_referrer_if_hotlinked(
+    url,
+    request_headers,
+    referer,
+    user_agent="",
+    media_format="",
+    urlopen_fn=urlopen,
+    cancel_event=None,
+    timeout=HOTLINK_PROBE_TIMEOUT_SECONDS,
+):
+    """`(request_headers, referer)` safe to hand to a downloader for a media URL.
+
+    Some CDNs (`noReferrer` players) answer 403 to any request carrying a Referer or Origin
+    and 200 to a bare one; others reject Origin while accepting Referer. When a one-byte
+    ranged GET proves that, the offending header(s) are dropped across all backends.
+    """
+    if cancel_event is not None and cancel_event.is_set():
+        return request_headers, referer
+
+    headers = request_headers_for_resolver(
+        {"requestHeaders": request_headers, "userAgent": user_agent, "pageUrl": referer}
+    )
+    carries_referrer = any(name.lower() in REFERRER_HEADER_NAMES for name in headers)
+    is_media = MEDIA_PATH_RE.search(urlparse(str(url or "")).path) or str(media_format or "").upper() in STREAM_FORMATS
+    if not carries_referrer or not is_media:
+        return request_headers, referer
+
+    def status_of(candidate_headers):
+        if cancel_event is not None and cancel_event.is_set():
+            return 0
+        request = Request(url, headers={**candidate_headers, "Range": "bytes=0-0"})
+        try:
+            with open_url(request, timeout=timeout, urlopen_fn=urlopen_fn):
+                return 200
+        except HTTPError as exc:
+            return exc.code
+        except Exception:
+            return 0
+
+    if status_of(headers) not in HOTLINK_STATUS_CODES:
+        return request_headers, referer
+
+    def filter_headers(drop_names):
+        return [
+            header
+            for header in (request_headers or [])
+            if isinstance(header, dict) and str(header.get("name") or "").lower() not in drop_names
+        ]
+
+    bare = {name: value for name, value in headers.items() if name.lower() not in REFERRER_HEADER_NAMES}
+    if status_of(bare) == 200:
+        return filter_headers(REFERRER_HEADER_NAMES), None
+
+    if any(name.lower() == "origin" for name in headers):
+        no_origin = {name: value for name, value in headers.items() if name.lower() != "origin"}
+        if status_of(no_origin) == 200:
+            return filter_headers({"origin"}), referer
+
+    return request_headers, referer
+
+
 def fetch_resolver_text(url, message, urlopen_fn=urlopen):
     headers = request_headers_for_resolver(message)
 
     request = Request(url, headers=headers)
-    with urlopen_fn(request, timeout=RESOLVER_TIMEOUT_SECONDS) as response:
+    with open_url(request, timeout=RESOLVER_TIMEOUT_SECONDS, urlopen_fn=urlopen_fn) as response:
         content_type = content_type_from_response(response)
         if content_type and not any(
             token in content_type for token in ["text/", "html", "javascript", "json", "xml", "mpegurl", "dash+xml"]

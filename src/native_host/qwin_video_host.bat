@@ -5,7 +5,7 @@ rem Single temp log dir, shared with the host fallback in log_utils.resolve_log_
 if not exist "%TEMP%\qwin_logs" mkdir "%TEMP%\qwin_logs"
 set "LOG_FILE=%TEMP%\qwin_logs\qwin_host_debug.log"
 echo [%DATE% %TIME%] Starting host... >> "%LOG_FILE%"
-echo [%DATE% %TIME%] Launcher: %~f0 modified %~t0 >> "%LOG_FILE%"
+echo [%DATE% %TIME%] Launcher: "%~f0" modified %~t0 >> "%LOG_FILE%"
 
 rem ── Try native PyInstaller .exe first ────────────────────────────────────
 if exist "%~dp0qwin-host.exe" (

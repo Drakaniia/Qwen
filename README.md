@@ -36,7 +36,16 @@ downloads page, and an options page.
 There is **no** magnet / BitTorrent support, **no** screen recording, and **no** DRM capture.
 Those backends were removed; nothing in this repository implements them.
 
-## Requirements
+## Offline setup for Yandex on Windows x64
+
+For releases starting with 1.0.4, extract the whole `qwin-portable.zip` and double-click
+`install.bat`. Setup copies the bundled helper and extension to `%LOCALAPPDATA%\Qwin\app`.
+In your usual Yandex profile, open `browser://extensions`, enable Developer mode and
+load the highlighted `extension` folder. Open Qwin to confirm the helper connection.
+Use `verify.bat` after a normal restart. Yandex may disable local extensions.
+See [offline installation and repair](docs/guides/installation.md) for details.
+
+## Requirements for building from source
 
 - Windows 10/11
 - [Node.js](https://nodejs.org/) (CI builds and tests on Node 24)
@@ -96,8 +105,8 @@ npm run dev            # vite build --watch, for the popup pages
 
 Then hit reload on the extension card in `browser://extensions`.
 
-`scripts/load-extension.ps1` restarts Yandex with `dist/yandex` already loaded, if that is
-faster than clicking through the UI.
+`scripts/load-extension.ps1` opens the extension manager and selects the build folder
+in Explorer. It leaves running browser sessions intact.
 
 ## Test
 

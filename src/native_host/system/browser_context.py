@@ -85,6 +85,25 @@ def parse_cookie_header(cookie_header):
     return cookies
 
 
+_TWO_PART_SLDS = {"co", "com", "org", "net", "gov", "edu", "ac", "ne", "or"}
+
+
+def _cookie_scope_for_host(host):
+    """Widen subdomain hosts (e.g. www.*, player.vimeo.com, music.youtube.com) to their parent domain
+    so yt-dlp extractors checking sibling/apex API hosts see the cookies, while never widening a
+    2-part ccTLD apex (e.g. bbc.co.uk) or IP literal.
+    """
+    cleaned = str(host or "").strip().lower().strip(".")
+    if not cleaned or ":" in cleaned:
+        return cleaned, "FALSE"
+    labels = cleaned.split(".")
+    if len(labels) < 3 or all(label.isdigit() for label in labels):
+        return cleaned, "FALSE"
+    if len(labels) == 3 and len(labels[-1]) == 2 and labels[-2] in _TWO_PART_SLDS:
+        return cleaned, "FALSE"
+    return f".{'.'.join(labels[1:])}", "TRUE"
+
+
 def _write_netscape_cookie_file(cookies, url, temp_dir, error_source):
     """Write parsed cookies to a Netscape-format temp file for yt-dlp's --cookies.
 
@@ -117,8 +136,9 @@ def _write_netscape_cookie_file(cookies, url, temp_dir, error_source):
         ) as cookie_file:
             cookie_file.write("# Netscape HTTP Cookie File\n")
             secure = "TRUE" if parsed.scheme == "https" else "FALSE"
+            domain, include_subdomains = _cookie_scope_for_host(host)
             for name, value in cookies:
-                cookie_file.write(f"{host}\tFALSE\t/\t{secure}\t0\t{name}\t{value}\n")
+                cookie_file.write(f"{domain}\t{include_subdomains}\t/\t{secure}\t0\t{name}\t{value}\n")
             return cookie_file.name
     except OSError as exc:
         raise HostError(f"Could not create temporary cookie file {error_source}: {exc}") from exc

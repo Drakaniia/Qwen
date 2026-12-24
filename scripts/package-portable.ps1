@@ -14,7 +14,8 @@
       src/native_host/    host source + qwin_video_host.bat
       tools/              aria2c.exe, N_m3u8DL-RE.exe (copied from this machine's tools/)
       python/             embeddable CPython + Lib/site-packages
-      install.ps1         registers the native host at the unzipped path
+      install.bat         starts install.py with the embedded interpreter
+      verify.bat          checks the installed helper and the Yandex connection
 
   Embedded Python, not PyInstaller: the host shells out to `sys.executable -m yt_dlp`,
   which a frozen exe cannot do. Run on the build machine, which needs internet once.
@@ -45,13 +46,20 @@ foreach ($tool in @("tools\aria2\aria2c.exe", "tools\n_m3u8dl-re\N_m3u8DL-RE.exe
 Remove-Item -LiteralPath $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage, $cache | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $dist "yandex") -Destination (Join-Path $stage "extension") -Recurse
+$ext = Join-Path $stage "extension"
+Copy-Item -LiteralPath (Join-Path $dist "yandex") -Destination $ext -Recurse
+# Developer builds include machine-specific native messaging files. Only the
+# installed helper's generated manifest belongs in a portable release.
+foreach ($relative in @("native-host", "src\native_host")) {
+  $extra = Join-Path $ext $relative
+  if (Test-Path -LiteralPath $extra) { Remove-Item -LiteralPath $extra -Recurse -Force }
+}
 
 $hostDest = Join-Path $stage "src\native_host"
 New-Item -ItemType Directory -Force -Path (Split-Path $hostDest) | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "src\native_host") -Destination $hostDest -Recurse
 Get-ChildItem -LiteralPath $hostDest -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
-# Dev-machine manifests point at this checkout; install.ps1 writes fresh ones.
+# Dev-machine manifests point at this checkout; install.py writes a fresh one.
 Get-ChildItem -LiteralPath $hostDest -Filter "com.qwin.video_downloader*.json" | Remove-Item -Force
 
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
@@ -83,7 +91,7 @@ $lines = @($lines | Where-Object { $_ -ne "import site" }) + "Lib\site-packages"
 
 # Same package set as scripts/install.sh (install_python_packages + install_stream_fallbacks).
 $sitePackages = Join-Path $pyDir "Lib\site-packages"
-python -m pip install --target $sitePackages --no-warn-script-location --disable-pip-version-check `
+python -m pip install --target $sitePackages --no-compile --no-warn-script-location --disable-pip-version-check `
   "yt-dlp[default,curl-cffi]" imageio-ffmpeg certifi streamlink
 if ($LASTEXITCODE -ne 0) { throw "pip install into embedded Python failed" }
 
@@ -91,7 +99,7 @@ if ($LASTEXITCODE -ne 0) { throw "pip install into embedded Python failed" }
 & (Join-Path $pyDir "python.exe") -c "import yt_dlp, imageio_ffmpeg, streamlink.session, certifi; from curl_cffi import requests; from pathlib import Path; assert Path(imageio_ffmpeg.get_ffmpeg_exe()).exists()"
 if ($LASTEXITCODE -ne 0) { throw "Embedded Python cannot import the host's dependencies" }
 
-foreach ($file in @("install.bat", "install.ps1", "README.txt")) {
+foreach ($file in @("install.bat", "install.py", "verify.bat", "README.txt")) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "portable\$file") -Destination $stage
 }
 

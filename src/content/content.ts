@@ -468,6 +468,26 @@ function scanStreamingUrls(): VideoCandidate[] {
   return candidates;
 }
 
+const capturedHookUrls = new Map<string, string>();
+const MAX_HOOK_URLS = 50;
+let lastHookLocation = location.href;
+
+function syncHookLocation() {
+  if (location.href !== lastHookLocation) {
+    lastHookLocation = location.href;
+    capturedHookUrls.clear();
+  }
+}
+
+function scanPageHookUrls(): VideoCandidate[] {
+  syncHookLocation();
+  const candidates: VideoCandidate[] = [];
+  for (const [url, contentType] of capturedHookUrls.entries()) {
+    pageDetection.addCandidate(candidates, url, "page-hook", contentType);
+  }
+  return candidates;
+}
+
 function publishScan() {
   scanStats.discovered = 0;
   const videos: VideoCandidate[] = [
@@ -477,6 +497,7 @@ function publishScan() {
     ...scanVisiblePlayerFrames(),
     ...scanMusicSources(),
     ...scanStreamingUrls(),
+    ...scanPageHookUrls(),
   ];
   applyProxyContentTypes(videos);
   lastDetectedVideos = videos;
@@ -657,6 +678,26 @@ extensionApi.runtime.onMessage.addListener(
     return undefined;
   },
 );
+
+window.addEventListener("message", (event: MessageEvent) => {
+  if (event.source !== window || !event.data || event.data.source !== "qwin-page-hook") return;
+  syncHookLocation();
+  const items = Array.isArray(event.data.urls) ? event.data.urls : [];
+  let added = false;
+  for (const item of items) {
+    const url = typeof item?.url === "string" ? pageDetection.toAbsoluteUrl(item.url) : "";
+    if (!url || capturedHookUrls.has(url)) continue;
+    if (capturedHookUrls.size >= MAX_HOOK_URLS) {
+      const oldest = capturedHookUrls.keys().next().value;
+      if (oldest) capturedHookUrls.delete(oldest);
+    }
+    capturedHookUrls.set(url, typeof item?.contentType === "string" ? item.contentType : "");
+    added = true;
+  }
+  if (added) {
+    scheduleScan();
+  }
+});
 
 window.addEventListener("qwin-video-scan-now", () => {
   seenUrls.clear();
